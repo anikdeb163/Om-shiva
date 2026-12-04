@@ -77,6 +77,7 @@ import com.example.localization.stringsFor
 import com.example.ui.auth.AuthScreen
 import com.example.ui.screens.AdminControlPanelScreen
 import com.example.ui.screens.AppUpdatesScreen
+import com.example.ui.screens.AreaCollectionScreen
 import com.example.ui.screens.BirthdaysAndSpecialDaysScreen
 import com.example.ui.screens.BloodDonorsScreen
 import com.example.ui.screens.CommitteesScreen
@@ -87,6 +88,7 @@ import com.example.ui.screens.FinanceAndDonationsScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.MembersScreen
+import com.example.ui.screens.MonthlyChandaScreen
 import com.example.ui.screens.MoreServicesHubScreen
 import com.example.ui.screens.NoticesAndNotificationsScreen
 import com.example.ui.screens.PollsScreen
@@ -117,6 +119,8 @@ object Routes {
     const val MORE = "more"
 
     const val DIGITAL_CARD = "digital_card"
+    const val MONTHLY_CHANDA = "monthly_chanda"
+    const val AREA_COLLECTION = "area_collection"
     const val DONATIONS = "donations"
     const val BLOOD_DONORS = "blood_donors"
     const val COMMITTEES = "committees"
@@ -391,7 +395,13 @@ private fun OmShivaAuthenticatedShell(
                             FinanceAndDonationsScreen(vm = vm, initialTab = 0)
                         }
                         composable(Routes.DONATIONS) {
-                            FinanceAndDonationsScreen(vm = vm, initialTab = 2)
+                            FinanceAndDonationsScreen(vm = vm, initialTab = 3)
+                        }
+                        composable(Routes.MONTHLY_CHANDA) {
+                            MonthlyChandaScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.AREA_COLLECTION) {
+                            AreaCollectionScreen(vm = vm, onBack = { navController.popBackStack() })
                         }
                         composable(Routes.MORE) {
                             MoreServicesHubScreen(vm = vm, onNavigate = navigateTo)

@@ -507,10 +507,102 @@
         "totalDonations": { "type": "number" },
         "totalIncome": { "type": "number" },
         "totalExpenses": { "type": "number" },
+        "totalMonthlyChanda": { "type": "number" },
+        "totalMonthlyDue": { "type": "number" },
+        "totalAreaCollection": { "type": "number" },
         "availableFunds": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["configType", "updatedAt"]
+    },
+    "PaymentSettingsDoc": {
+      "title": "PaymentSettingsDoc",
+      "description": "Organization bank, mobile banking, default monthly chanda, and customizable QR settings.",
+      "type": "object",
+      "properties": {
+        "configType": { "type": "string" },
+        "defaultMonthlyChanda": { "type": "number" },
+        "bankName": { "type": "string" },
+        "bankAccountName": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "bankBranchOrRouting": { "type": "string" },
+        "bkashNumber": { "type": "string" },
+        "nagadNumber": { "type": "string" },
+        "rocketNumber": { "type": "string" },
+        "paymentInstructions": { "type": "string" },
+        "qrPayloadText": { "type": "string" },
+        "paymentQrImageUrl": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configType", "defaultMonthlyChanda", "updatedAt"]
+    },
+    "MonthlyChandaRecord": {
+      "title": "MonthlyChandaRecord",
+      "description": "Per-member monthly Samity Chanda due and payment history record.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "memberNumber": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberPhone": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "monthLabel": { "type": "string" },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "paidAtMillis": { "type": "integer" },
+        "verifiedByUid": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "memberUid", "memberName", "monthKey", "monthLabel", "amount", "paidAmount", "status", "paymentMethod", "paidAtMillis", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "AreaCampaign": {
+      "title": "AreaCampaign",
+      "description": "Custom locality or area Chanda campaign managed by admins.",
+      "type": "object",
+      "properties": {
+        "areaName": { "type": "string" },
+        "campaignTitle": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "collectedAmount": { "type": "number" },
+        "entryCount": { "type": "integer" },
+        "collectorName": { "type": "string" },
+        "status": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["areaName", "campaignTitle", "targetAmount", "collectedAmount", "entryCount", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AreaCollectionEntry": {
+      "title": "AreaCollectionEntry",
+      "description": "Individual donor/household collection record inside an area campaign.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string" },
+        "areaName": { "type": "string" },
+        "donorName": { "type": "string" },
+        "phone": { "type": "string" },
+        "houseOrShop": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "collectedByUid": { "type": "string" },
+        "collectedByName": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "areaName", "donorName", "amount", "paymentMethod", "receiptNumber", "collectedByUid", "dateMillis", "createdAt", "updatedAt"]
     },
     "AppVersion": {
       "title": "AppVersion",
@@ -575,7 +667,10 @@
     "/complaints/{complaintId}": { "schema": { "$ref": "#/entities/Complaint" }, "description": "Complaints" },
     "/suggestions/{suggestionId}": { "schema": { "$ref": "#/entities/Suggestion" }, "description": "Suggestions" },
     "/activity_logs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Activity logs" },
-    "/app_config/{configId}": { "schema": { "$ref": "#/entities/AppConfigDoc" }, "description": "App configuration and dashboard stats" },
+    "/app_config/{configId}": { "schema": { "$ref": "#/entities/AppConfigDoc" }, "description": "App configuration, payment QR settings, and dashboard stats" },
+    "/monthly_dues/{dueId}": { "schema": { "$ref": "#/entities/MonthlyChandaRecord" }, "description": "Monthly member Chanda dues and payment records" },
+    "/area_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/AreaCampaign" }, "description": "Area/locality collection campaigns" },
+    "/area_collections/{entryId}": { "schema": { "$ref": "#/entities/AreaCollectionEntry" }, "description": "Individual area Chanda entries" },
     "/app_versions/{versionId}": { "schema": { "$ref": "#/entities/AppVersion" }, "description": "App version releases" },
     "/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Backup records" }
   }

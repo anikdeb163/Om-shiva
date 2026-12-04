@@ -337,7 +337,7 @@ fun MembersScreen(
 }
 
 @Composable
-private fun MemberFormDialog(
+fun MemberFormDialog(
     initial: MemberProfile,
     isAdmin: Boolean,
     onDismiss: () -> Unit,

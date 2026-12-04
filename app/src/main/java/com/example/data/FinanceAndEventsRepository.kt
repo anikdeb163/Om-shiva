@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.model.AreaCampaign
+import com.example.model.AreaCollectionEntry
 import com.example.model.DonationRecord
 import com.example.model.EventBudget
 import com.example.model.FinanceExpense
@@ -8,8 +10,11 @@ import com.example.model.FundAccount
 import com.example.model.LedgerTransaction
 import com.example.model.Meeting
 import com.example.model.MeetingMinute
+import com.example.model.MemberProfile
+import com.example.model.MonthlyChandaRecord
 import com.example.model.Notice
 import com.example.model.NotificationItem
+import com.example.model.PaymentSettingsDoc
 import com.example.model.ReligiousEvent
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -23,6 +28,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -387,18 +393,29 @@ class FinanceAndEventsRepository(
             val donations = db.collection("donations").get().await()
                 .toObjects(DonationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 .filter { it.status == "VERIFIED" }
+            val chandas = runCatching {
+                db.collection("monthly_dues").get().await()
+                    .toObjects(MonthlyChandaRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }.getOrDefault(emptyList())
+            val areaEntries = runCatching {
+                db.collection("area_collections").get().await()
+                    .toObjects(AreaCollectionEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }.getOrDefault(emptyList())
 
             val totalIncome = incomes.sumOf { it.amount }
             val totalExpenses = expenses.sumOf { it.amount }
             val totalDonations = donations.sumOf { it.amount }
-            val availableFunds = (totalIncome + totalDonations) - totalExpenses
+            val totalMonthlyChanda = chandas.filter { it.status == "PAID" }.sumOf { it.paidAmount.takeIf { p -> p > 0 } ?: it.amount }
+            val totalMonthlyDue = chandas.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
+            val totalAreaCollection = areaEntries.sumOf { it.amount }
+            val availableFunds = (totalIncome + totalDonations + totalMonthlyChanda + totalAreaCollection) - totalExpenses
 
             // Reconcile per-fund balances
             val fundIds = (incomes.map { it.fundId } + expenses.map { it.fundId } + listOf("general_fund")).distinct()
             for (fId in fundIds) {
                 if (fId.isBlank()) continue
                 val fInc = incomes.filter { it.fundId == fId }.sumOf { it.amount } +
-                    if (fId == "general_fund") totalDonations else 0.0
+                    if (fId == "general_fund") (totalDonations + totalMonthlyChanda + totalAreaCollection) else 0.0
                 val fExp = expenses.filter { it.fundId == fId }.sumOf { it.amount }
                 db.collection("funds").document(fId).set(
                     mapOf(
@@ -419,6 +436,9 @@ class FinanceAndEventsRepository(
                     "totalDonations" to totalDonations,
                     "totalIncome" to totalIncome,
                     "totalExpenses" to totalExpenses,
+                    "totalMonthlyChanda" to totalMonthlyChanda,
+                    "totalMonthlyDue" to totalMonthlyDue,
+                    "totalAreaCollection" to totalAreaCollection,
                     "availableFunds" to availableFunds,
                     "updatedAt" to FieldValue.serverTimestamp()
                 ),
@@ -639,16 +659,33 @@ class FinanceAndEventsRepository(
 
     fun observeNotifications(canManageAll: Boolean, uid: String): Flow<List<NotificationItem>> {
         if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
-        val query = if (canManageAll) db.collection("notifications")
-        else db.collection("notifications").whereEqualTo("targetType", "ALL")
-        return query.snapshots()
-            .map { snap -> snap.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-            .catch { error ->
-                val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                if (fsErr == null && error is CancellationException) throw error
-                if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "notifications")
-                throw error
-            }
+        if (canManageAll) {
+            return db.collection("notifications").snapshots()
+                .map { snap ->
+                    snap.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "notifications")
+                    throw error
+                }
+        }
+        val allFlow = db.collection("notifications").whereEqualTo("targetType", "ALL").snapshots()
+            .map { it.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+        val userFlow = db.collection("notifications").whereEqualTo("targetUid", uid).snapshots()
+            .map { it.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+        return combine(allFlow, userFlow) { allList, personalList ->
+            (personalList + allList)
+                .distinctBy { it.id }
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }.catch { error ->
+            val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+            if (fsErr == null && error is CancellationException) throw error
+            if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "notifications")
+            throw error
+        }
     }
 
     suspend fun sendNotification(title: String, body: String, category: String, targetType: String, targetUid: String, targetRole: String): Result<Unit> {
@@ -668,7 +705,7 @@ class FinanceAndEventsRepository(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            coreRepo.logActivity(uid, "SEND_NOTIFICATION", "notifications", docRef.id, title)
+            coreRepo.logActivity(uid, "SEND_NOTIFICATION", "notifications", docRef.id, "$title ($targetType)")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -690,6 +727,427 @@ class FinanceAndEventsRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "notifications/$notificationId")
             Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // PAYMENT SETTINGS & CUSTOM QR
+    // =========================================================================
+
+    fun observePaymentSettings(): Flow<PaymentSettingsDoc?> {
+        val uid = auth.currentUser?.uid ?: ""
+        if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(null)
+        return db.collection("app_config").document("payment_settings")
+            .snapshots()
+            .map { snap -> snap.toObject(PaymentSettingsDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.GET, "app_config/payment_settings")
+                throw error
+            }
+    }
+
+    suspend fun savePaymentSettings(settings: PaymentSettingsDoc): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("app_config").document("payment_settings").set(
+                mapOf(
+                    "configType" to "PAYMENT_SETTINGS",
+                    "defaultMonthlyChanda" to settings.defaultMonthlyChanda.coerceAtLeast(1.0),
+                    "bankName" to settings.bankName.trim(),
+                    "bankAccountName" to settings.bankAccountName.trim(),
+                    "bankAccountNumber" to settings.bankAccountNumber.trim(),
+                    "bankBranchOrRouting" to settings.bankBranchOrRouting.trim(),
+                    "bkashNumber" to settings.bkashNumber.trim(),
+                    "nagadNumber" to settings.nagadNumber.trim(),
+                    "rocketNumber" to settings.rocketNumber.trim(),
+                    "paymentInstructions" to settings.paymentInstructions.trim(),
+                    "qrPayloadText" to settings.qrPayloadText.trim(),
+                    "paymentQrImageUrl" to settings.paymentQrImageUrl,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            ).await()
+            coreRepo.logActivity(uid, "UPDATE_PAYMENT_SETTINGS", "app_config", "payment_settings", "Updated bank/mobile & QR payment settings")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "app_config/payment_settings")
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // MONTHLY CHANDA (SAMITY SUBSCRIPTION & DUES)
+    // =========================================================================
+
+    fun observeMonthlyChanda(canManageAll: Boolean, uid: String): Flow<List<MonthlyChandaRecord>> {
+        if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        val query = if (canManageAll) db.collection("monthly_dues")
+        else db.collection("monthly_dues").whereEqualTo("memberUid", uid)
+        return query.snapshots()
+            .map { snap ->
+                snap.toObjects(MonthlyChandaRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(compareByDescending<MonthlyChandaRecord> { it.monthKey }.thenBy { it.memberName })
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "monthly_dues")
+                throw error
+            }
+    }
+
+    suspend fun generateMonthlyChandaBatch(
+        monthKey: String,
+        monthLabel: String,
+        defaultAmount: Double,
+        members: List<MemberProfile>
+    ): Result<Int> {
+        return try {
+            val uid = requireUserId()
+            require(defaultAmount > 0) { "Monthly chanda amount must be greater than zero" }
+            val cleanMonth = monthKey.trim().replace(Regex("[^a-zA-Z0-9_-]"), "-")
+            val existingSnaps = db.collection("monthly_dues").whereEqualTo("monthKey", cleanMonth).get().await()
+            val existingMemberIds = existingSnaps.documents.mapNotNull { it.getString("memberId") }.toSet()
+            val eligible = members.filter { it.approvalStatus == "APPROVED" && it.status != "SUSPENDED" && it.id !in existingMemberIds }
+            var createdCount = 0
+            for (chunk in eligible.chunked(400)) {
+                val batch = db.batch()
+                for (m in chunk) {
+                    val docId = "chanda_${m.id}_$cleanMonth".take(120)
+                    val docRef = db.collection("monthly_dues").document(docId)
+                    batch.set(
+                        docRef,
+                        mapOf(
+                            "memberId" to m.id,
+                            "memberUid" to m.userId,
+                            "memberNumber" to m.membershipNumber,
+                            "memberName" to m.fullName,
+                            "memberPhone" to m.phone,
+                            "monthKey" to cleanMonth,
+                            "monthLabel" to monthLabel.trim(),
+                            "amount" to defaultAmount,
+                            "paidAmount" to 0.0,
+                            "status" to "DUE",
+                            "paymentMethod" to "",
+                            "transactionId" to "",
+                            "receiptNumber" to "",
+                            "notes" to "",
+                            "paidAtMillis" to 0L,
+                            "verifiedByUid" to "",
+                            "recordedByUid" to uid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    createdCount++
+                }
+                batch.commit().await()
+            }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "GENERATE_MONTHLY_CHANDA", "monthly_dues", cleanMonth, "Generated $createdCount dues for $monthLabel")
+            Result.success(createdCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "monthly_dues")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveMonthlyChanda(record: MonthlyChandaRecord, isAdminAction: Boolean): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(record.amount > 0) { "Amount must be greater than zero" }
+            val cleanMonth = record.monthKey.trim().replace(Regex("[^a-zA-Z0-9_-]"), "-")
+            val targetId = record.id.ifBlank {
+                if (record.memberId.isNotBlank()) "chanda_${record.memberId}_$cleanMonth".take(120)
+                else db.collection("monthly_dues").document().id
+            }
+            val docRef = db.collection("monthly_dues").document(targetId)
+            val snap = docRef.get().await()
+            val receiptNo = if (record.status == "PAID") {
+                record.receiptNumber.ifBlank { "CHD-${System.currentTimeMillis().toString().takeLast(7)}" }
+            } else {
+                record.receiptNumber
+            }
+            val effectivePaid = when (record.status) {
+                "PAID" -> record.paidAmount.takeIf { it > 0 } ?: record.amount
+                "PENDING_VERIFICATION" -> record.paidAmount.takeIf { it > 0 } ?: record.amount
+                else -> 0.0
+            }
+            val effectivePaidMillis = if (record.status == "PAID" || record.status == "PENDING_VERIFICATION") {
+                record.paidAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+            } else 0L
+
+            if (!snap.exists()) {
+                docRef.set(
+                    mapOf(
+                        "memberId" to record.memberId.ifBlank { uid },
+                        "memberUid" to record.memberUid.ifBlank { uid },
+                        "memberNumber" to record.memberNumber,
+                        "memberName" to record.memberName.trim(),
+                        "memberPhone" to record.memberPhone.trim(),
+                        "monthKey" to cleanMonth,
+                        "monthLabel" to record.monthLabel.trim().ifBlank { cleanMonth },
+                        "amount" to record.amount,
+                        "paidAmount" to effectivePaid,
+                        "status" to if (isAdminAction) record.status else "PENDING_VERIFICATION",
+                        "paymentMethod" to record.paymentMethod,
+                        "transactionId" to record.transactionId.trim(),
+                        "receiptNumber" to if (isAdminAction) receiptNo else "",
+                        "notes" to record.notes.trim(),
+                        "paidAtMillis" to effectivePaidMillis,
+                        "verifiedByUid" to if (isAdminAction && record.status == "PAID") uid else "",
+                        "recordedByUid" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "paidAmount" to effectivePaid,
+                    "status" to if (isAdminAction) record.status else "PENDING_VERIFICATION",
+                    "paymentMethod" to record.paymentMethod,
+                    "transactionId" to record.transactionId.trim(),
+                    "notes" to record.notes.trim(),
+                    "paidAtMillis" to effectivePaidMillis,
+                    "recordedByUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (isAdminAction) {
+                    updates["amount"] = record.amount
+                    updates["receiptNumber"] = receiptNo
+                    updates["verifiedByUid"] = if (record.status == "PAID") uid else ""
+                }
+                docRef.update(updates).await()
+            }
+            if (isAdminAction) {
+                recalculateVerifiedFinancials()
+            }
+            coreRepo.logActivity(uid, "SAVE_MONTHLY_CHANDA", "monthly_dues", targetId, "${record.memberName} • ${record.monthLabel} (${record.status})")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "monthly_dues")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun verifyMonthlyChanda(record: MonthlyChandaRecord, approve: Boolean): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val receiptNo = if (approve) {
+                record.receiptNumber.ifBlank { "CHD-${System.currentTimeMillis().toString().takeLast(7)}" }
+            } else ""
+            val updates = mapOf(
+                "status" to if (approve) "PAID" else "DUE",
+                "paidAmount" to if (approve) (record.paidAmount.takeIf { it > 0 } ?: record.amount) else 0.0,
+                "receiptNumber" to receiptNo,
+                "verifiedByUid" to if (approve) uid else "",
+                "paidAtMillis" to if (approve) (record.paidAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()) else 0L,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("monthly_dues").document(record.id).update(updates).await()
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, if (approve) "VERIFY_CHANDA" else "REJECT_CHANDA", "monthly_dues", record.id, "${record.memberName} (${record.monthLabel})")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "monthly_dues/${record.id}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMonthlyChanda(dueId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("monthly_dues").document(dueId).delete().await()
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "DELETE_MONTHLY_CHANDA", "monthly_dues", dueId, "Removed chanda record")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "monthly_dues/$dueId")
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // AREA COLLECTIONS (এলাকার চাঁদা সংগ্রহ - CUSTOM CREATE / EDIT / DELETE)
+    // =========================================================================
+
+    fun observeAreaCampaigns(): Flow<List<AreaCampaign>> {
+        val uid = auth.currentUser?.uid ?: ""
+        if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("area_campaigns")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AreaCampaign::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "area_campaigns")
+                throw error
+            }
+    }
+
+    fun observeAreaCollections(canManage: Boolean): Flow<List<AreaCollectionEntry>> {
+        val uid = auth.currentUser?.uid ?: ""
+        if (!canManage || uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("area_collections")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AreaCollectionEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.dateMillis }
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "area_collections")
+                throw error
+            }
+    }
+
+    suspend fun saveAreaCampaign(campaign: AreaCampaign): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val isNew = campaign.id.isBlank()
+            val docRef = if (isNew) db.collection("area_campaigns").document() else db.collection("area_campaigns").document(campaign.id)
+            val payload = mutableMapOf<String, Any>(
+                "areaName" to campaign.areaName.trim(),
+                "campaignTitle" to campaign.campaignTitle.trim(),
+                "targetAmount" to campaign.targetAmount.coerceAtLeast(0.0),
+                "collectedAmount" to campaign.collectedAmount.coerceAtLeast(0.0),
+                "entryCount" to campaign.entryCount.coerceAtLeast(0L),
+                "collectorName" to campaign.collectorName.trim(),
+                "status" to campaign.status,
+                "notes" to campaign.notes.trim(),
+                "createdByUid" to campaign.createdByUid.ifBlank { uid },
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+            } else {
+                docRef.update(payload).await()
+            }
+            coreRepo.logActivity(uid, if (isNew) "CREATE_AREA_CAMPAIGN" else "UPDATE_AREA_CAMPAIGN", "area_campaigns", docRef.id, campaign.areaName)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "area_campaigns")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAreaCampaign(campaignId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val entries = db.collection("area_collections").whereEqualTo("campaignId", campaignId).get().await()
+            for (chunk in entries.documents.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            db.collection("area_campaigns").document(campaignId).delete().await()
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "DELETE_AREA_CAMPAIGN", "area_campaigns", campaignId, "Deleted area campaign & ${entries.size()} entries")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "area_campaigns/$campaignId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveAreaCollectionEntry(entry: AreaCollectionEntry): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(entry.amount > 0) { "Collection amount must be greater than zero" }
+            val isNew = entry.id.isBlank()
+            val docRef = if (isNew) db.collection("area_collections").document() else db.collection("area_collections").document(entry.id)
+            val receiptNo = entry.receiptNumber.ifBlank { "AREA-${System.currentTimeMillis().toString().takeLast(6)}" }
+            val collectorName = entry.collectedByName.ifBlank { auth.currentUser?.displayName ?: "Admin" }
+            val payload = mutableMapOf<String, Any>(
+                "campaignId" to entry.campaignId,
+                "areaName" to entry.areaName.trim(),
+                "donorName" to entry.donorName.trim(),
+                "phone" to entry.phone.trim(),
+                "houseOrShop" to entry.houseOrShop.trim(),
+                "amount" to entry.amount,
+                "paymentMethod" to entry.paymentMethod,
+                "receiptNumber" to receiptNo,
+                "notes" to entry.notes.trim(),
+                "collectedByUid" to entry.collectedByUid.ifBlank { uid },
+                "collectedByName" to collectorName,
+                "dateMillis" to (entry.dateMillis.takeIf { it > 0L } ?: System.currentTimeMillis()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+            } else {
+                docRef.update(payload).await()
+            }
+            if (entry.campaignId.isNotBlank()) {
+                recalculateAreaCampaignTotals(entry.campaignId)
+            }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, if (isNew) "ADD_AREA_ENTRY" else "UPDATE_AREA_ENTRY", "area_collections", docRef.id, "${entry.areaName} • ${entry.donorName} (৳${entry.amount})")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "area_collections")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAreaCollectionEntry(entry: AreaCollectionEntry): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("area_collections").document(entry.id).delete().await()
+            if (entry.campaignId.isNotBlank()) {
+                recalculateAreaCampaignTotals(entry.campaignId)
+            }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "DELETE_AREA_ENTRY", "area_collections", entry.id, "Removed ${entry.donorName} (৳${entry.amount})")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "area_collections/${entry.id}")
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun recalculateAreaCampaignTotals(campaignId: String) {
+        try {
+            val entries = db.collection("area_collections").whereEqualTo("campaignId", campaignId).get().await()
+                .toObjects(AreaCollectionEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val campRef = db.collection("area_campaigns").document(campaignId)
+            if (campRef.get().await().exists()) {
+                campRef.update(
+                    mapOf(
+                        "collectedAmount" to entries.sumOf { it.amount },
+                        "entryCount" to entries.size.toLong(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "area_campaigns/$campaignId")
         }
     }
 }

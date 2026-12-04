@@ -71,6 +71,7 @@ import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.SaffronPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.OmShivaViewModel
+import com.example.viewmodel.UiState
 
 @Composable
 fun NoticesAndNotificationsScreen(
@@ -83,6 +84,19 @@ fun NoticesAndNotificationsScreen(
     val access by vm.accessContext.collectAsState()
     val notices by vm.notices.collectAsState()
     val notifications by vm.notifications.collectAsState()
+    val membersState by vm.membersState.collectAsState()
+    val allUsers by vm.allUsers.collectAsState()
+
+    val memberPickerChoices = remember(membersState, allUsers) {
+        val mList = (membersState as? UiState.Success)?.data ?: emptyList()
+        val fromMembers = mList.filter { it.userId.isNotBlank() }.map {
+            Triple(it.userId, "${it.fullName} (${it.membershipNumber})", it.phone)
+        }
+        val fromUsers = allUsers.filter { it.userId.isNotBlank() }.map {
+            Triple(it.userId, it.displayName.ifBlank { it.email }, it.email)
+        }
+        (fromMembers + fromUsers).distinctBy { it.first }
+    }
 
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var categoryFilter by remember { mutableStateOf("ALL") }
@@ -90,7 +104,7 @@ fun NoticesAndNotificationsScreen(
     var showNotifDialog by remember { mutableStateOf(false) }
 
     val canPublishNotice = access.has(OrgPermission.MANAGE_NOTICES)
-    val canSendNotif = access.has(OrgPermission.MANAGE_NOTIFICATIONS)
+    val canSendNotif = access.has(OrgPermission.MANAGE_NOTIFICATIONS) || access.has(OrgPermission.MANAGE_NOTICES)
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -171,9 +185,14 @@ fun NoticesAndNotificationsScreen(
                             val isRead = notif.readByUids.contains(vm.currentUserId)
                             OmCard(onClick = { if (!isRead) vm.markNotificationRead(notif.id) }) {
                                 Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(notif.title, style = MaterialTheme.typography.titleMedium)
-                                        StatusPill(if (isRead) "READ" else "UNREAD", if (isRead) "COMPLETED" else "GOLD")
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(notif.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (notif.targetType == "USER") {
+                                                StatusPill("ব্যক্তিগত", "EMERGENCY")
+                                            }
+                                            StatusPill(if (isRead) "READ" else "UNREAD", if (isRead) "COMPLETED" else "GOLD")
+                                        }
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Text(notif.body, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
@@ -189,32 +208,81 @@ fun NoticesAndNotificationsScreen(
     if (showNoticeDialog) {
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
-        var cat by remember { mutableStateOf("GENERAL") }
-        var important by remember { mutableStateOf(false) }
+        var cat by remember { mutableStateOf("EMERGENCY") }
+        var important by remember { mutableStateOf(true) }
+        var targetScope by remember { mutableStateOf("ALL") } // ALL or USER
+        var memberSearch by remember { mutableStateOf("") }
+        var selectedUid by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { showNoticeDialog = false },
-            title = { Text("Publish Notice") },
+            title = { Text("জরুরি / সাধারণ নোটিশ পাঠান") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Title *") }, singleLine = true)
-                    OutlinedTextField(body, { body = it }, label = { Text("Notice Details *") })
+                    Text("প্রাপক নির্বাচন করুন", style = MaterialTheme.typography.labelSmall)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(selected = targetScope == "ALL", onClick = { targetScope = "ALL" }, label = { Text("সকলের জন্য (All)") })
+                        }
+                        item {
+                            FilterChip(selected = targetScope == "USER", onClick = { targetScope = "USER" }, label = { Text("নির্দিষ্ট সদস্য (Individual)") })
+                        }
+                    }
+                    if (targetScope == "USER") {
+                        OutlinedTextField(
+                            value = memberSearch,
+                            onValueChange = { memberSearch = it },
+                            label = { Text("সদস্য খুঁজুন (নাম / ফোন)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val matching = memberPickerChoices.filter { (_, label, sub) ->
+                            memberSearch.isBlank() || label.contains(memberSearch, ignoreCase = true) || sub.contains(memberSearch, ignoreCase = true)
+                        }.take(8)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(matching) { (uid, label, _) ->
+                                FilterChip(
+                                    selected = selectedUid == uid,
+                                    onClick = { selectedUid = uid },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        if (selectedUid.isBlank()) {
+                            OutlinedTextField(
+                                value = selectedUid,
+                                onValueChange = { selectedUid = it },
+                                label = { Text("অথবা Firebase UID দিন") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    OutlinedTextField(title, { title = it }, label = { Text("শিরোনাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(body, { body = it }, label = { Text("বিস্তারিত বার্তা *") }, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("IMPORTANT", "EMERGENCY", "FESTIVAL", "MEETING", "GENERAL")) { c ->
+                        items(listOf("EMERGENCY", "IMPORTANT", "FESTIVAL", "MEETING", "GENERAL")) { c ->
                             FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = important, onCheckedChange = { important = it })
-                        Text("Pin as Important Announcement")
+                    if (targetScope == "ALL") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = important, onCheckedChange = { important = it })
+                            Text("গুরুত্বপূর্ণ ঘোষণা হিসেবে পিন করুন")
+                        }
                     }
                 }
             },
             confirmButton = {
-                Button(enabled = title.trim().length >= 2 && body.trim().length >= 2, onClick = {
-                    vm.publishNotice(title, body, cat, important, System.currentTimeMillis() + 30L * 86400000L)
+                val canSubmit = title.trim().length >= 2 && body.trim().length >= 2 && (targetScope == "ALL" || selectedUid.isNotBlank())
+                Button(enabled = canSubmit, onClick = {
+                    if (targetScope == "ALL") {
+                        vm.publishNotice(title, body, cat, important, System.currentTimeMillis() + 30L * 86400000L)
+                    } else {
+                        vm.sendNotification(title, body, cat, "USER", selectedUid, "")
+                    }
                     showNoticeDialog = false
-                }) { Text(strings.save) }
+                }) { Text("পাঠান") }
             },
             dismissButton = { TextButton(onClick = { showNoticeDialog = false }) { Text(strings.cancel) } }
         )
@@ -223,34 +291,58 @@ fun NoticesAndNotificationsScreen(
     if (showNotifDialog) {
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
+        var cat by remember { mutableStateOf("EMERGENCY") }
         var targetType by remember { mutableStateOf("ALL") }
-        var targetUid by remember { mutableStateOf("") }
+        var targetUidOrRole by remember { mutableStateOf("") }
+        var memberSearch by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNotifDialog = false },
-            title = { Text("Send Notification") },
+            title = { Text("বিজ্ঞপ্তি / ব্যক্তিগত নোটিশ পাঠান") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Title *") }, singleLine = true)
-                    OutlinedTextField(body, { body = it }, label = { Text("Message *") })
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("শিরোনাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(body, { body = it }, label = { Text("বার্তা *") }, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("ALL", "USER", "ROLE")) { t ->
-                            FilterChip(selected = targetType == t, onClick = { targetType = t }, label = { Text(t) })
+                        items(listOf("EMERGENCY", "IMPORTANT", "GENERAL")) { c ->
+                            FilterChip(selected = cat == c, onClick = { cat = c }, label = { Text(c) })
                         }
                     }
-                    if (targetType != "ALL") {
-                        OutlinedTextField(targetUid, { targetUid = it }, label = { Text("Target UID or Role Code") }, singleLine = true)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("ALL", "USER", "ROLE")) { t ->
+                            FilterChip(selected = targetType == t, onClick = {
+                                targetType = t
+                                targetUidOrRole = ""
+                            }, label = { Text(if (t == "USER") "নির্দিষ্ট সদস্য" else if (t == "ALL") "সকলে (ALL)" else t) })
+                        }
+                    }
+                    if (targetType == "USER") {
+                        OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("সদস্য খুঁজুন") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        val matching = memberPickerChoices.filter { (_, label, sub) ->
+                            memberSearch.isBlank() || label.contains(memberSearch, ignoreCase = true) || sub.contains(memberSearch, ignoreCase = true)
+                        }.take(8)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(matching) { (uid, label, _) ->
+                                FilterChip(selected = targetUidOrRole == uid, onClick = { targetUidOrRole = uid }, label = { Text(label) })
+                            }
+                        }
+                        OutlinedTextField(targetUidOrRole, { targetUidOrRole = it }, label = { Text("নির্বাচিত UID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    } else if (targetType == "ROLE") {
+                        OutlinedTextField(targetUidOrRole, { targetUidOrRole = it }, label = { Text("Role Code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                 }
             },
             confirmButton = {
-                Button(enabled = title.trim().length >= 2 && body.trim().length >= 2, onClick = {
-                    vm.sendNotification(
-                        title, body, "GENERAL", targetType,
-                        if (targetType == "USER") targetUid else "",
-                        if (targetType == "ROLE") targetUid else ""
-                    )
-                    showNotifDialog = false
-                }) { Text("Send") }
+                Button(
+                    enabled = title.trim().length >= 2 && body.trim().length >= 2 && (targetType == "ALL" || targetUidOrRole.isNotBlank()),
+                    onClick = {
+                        vm.sendNotification(
+                            title, body, cat, targetType,
+                            if (targetType == "USER") targetUidOrRole else "",
+                            if (targetType == "ROLE") targetUidOrRole else ""
+                        )
+                        showNotifDialog = false
+                    }
+                ) { Text("পাঠান") }
             },
             dismissButton = { TextButton(onClick = { showNotifDialog = false }) { Text(strings.cancel) } }
         )

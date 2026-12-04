@@ -322,6 +322,59 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidMonthlyChanda(data) {
+      return data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+             data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 &&
+             isOptStr(data, 'memberNumber', 50) &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+             isOptStr(data, 'memberPhone', 30) &&
+             data.monthKey is string && data.monthKey.size() >= 4 && data.monthKey.size() <= 24 &&
+             data.monthLabel is string && data.monthLabel.size() >= 2 && data.monthLabel.size() <= 60 &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 10000000 &&
+             (data.paidAmount is int || data.paidAmount is float) && data.paidAmount >= 0 && data.paidAmount <= 10000000 &&
+             data.status in ['DUE', 'PENDING_VERIFICATION', 'PAID', 'WAIVED'] &&
+             data.paymentMethod in ['', 'CASH', 'BKASH', 'NAGAD', 'ROCKET', 'BANK', 'QR', 'OTHER'] &&
+             isOptStr(data, 'transactionId', 120) &&
+             isOptStr(data, 'receiptNumber', 60) &&
+             isOptStr(data, 'notes', 500) &&
+             data.paidAtMillis is int && data.paidAtMillis >= 0 &&
+             isOptStr(data, 'verifiedByUid', 128) &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAreaCampaign(data) {
+      return data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 140 &&
+             data.campaignTitle is string && data.campaignTitle.size() >= 2 && data.campaignTitle.size() <= 160 &&
+             (data.targetAmount is int || data.targetAmount is float) && data.targetAmount >= 0 && data.targetAmount <= 100000000 &&
+             (data.collectedAmount is int || data.collectedAmount is float) && data.collectedAmount >= 0 && data.collectedAmount <= 100000000 &&
+             data.entryCount is int && data.entryCount >= 0 &&
+             isOptStr(data, 'collectorName', 120) &&
+             data.status in ['ACTIVE', 'COMPLETED'] &&
+             isOptStr(data, 'notes', 800) &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAreaCollection(data) {
+      return data.campaignId is string && data.campaignId.size() <= 128 &&
+             data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 140 &&
+             data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 140 &&
+             isOptStr(data, 'phone', 30) &&
+             isOptStr(data, 'houseOrShop', 160) &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+             data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'ROCKET', 'BANK', 'QR', 'OTHER'] &&
+             data.receiptNumber is string && data.receiptNumber.size() >= 2 && data.receiptNumber.size() <= 60 &&
+             isOptStr(data, 'notes', 500) &&
+             data.collectedByUid is string && data.collectedByUid.size() >= 1 && data.collectedByUid.size() <= 128 &&
+             isOptStr(data, 'collectedByName', 120) &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // =========================================================================
     // COLLECTION RULES
     // =========================================================================
@@ -782,11 +835,74 @@ service cloud.firestore {
       allow get, list: if isSignedIn();
       allow create, update: if isValidId(configId) && isSignedIn() &&
         incoming().configType is string &&
+        isOptStr(incoming(), 'paymentQrImageUrl', 350000) &&
         isValidTimestamp(incoming().updatedAt) && (
         isSuperAdmin() || hasPermission('MANAGE_SETTINGS') ||
+        (configId == 'payment_settings' && (hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') || hasPermission('APPROVE_TRANSACTIONS'))) ||
         (configId == 'dashboard_stats' && (hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS') || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS')))
       );
       allow delete: if false;
+    }
+
+    match /monthly_dues/{dueId} {
+      allow get: if isValidId(dueId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
+        (isSignedIn() && existing().memberUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
+        (isSignedIn() && resource.data.memberUid == request.auth.uid);
+
+      allow create: if isValidId(dueId) && isSignedIn() && isValidMonthlyChanda(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
+        (incoming().memberUid == request.auth.uid &&
+         incoming().recordedByUid == request.auth.uid &&
+         incoming().status == 'PENDING_VERIFICATION' &&
+         incoming().verifiedByUid == '')
+      );
+
+      allow update: if isValidId(dueId) && isSignedIn() && isValidMonthlyChanda(incoming()) &&
+        incoming().memberUid == existing().memberUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
+        (existing().memberUid == request.auth.uid &&
+         existing().status == 'DUE' &&
+         incoming().status == 'PENDING_VERIFICATION' &&
+         incoming().amount == existing().amount &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'paymentMethod', 'transactionId', 'notes', 'paidAtMillis', 'recordedByUid', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(dueId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+    }
+
+    match /area_campaigns/{campaignId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(campaignId) && isSignedIn() && isValidAreaCampaign(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+      allow update: if isValidId(campaignId) && isSignedIn() && isValidAreaCampaign(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+      allow delete: if isValidId(campaignId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+    }
+
+    match /area_collections/{entryId} {
+      allow get, list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') || hasPermission('APPROVE_TRANSACTIONS');
+      allow create: if isValidId(entryId) && isSignedIn() && isValidAreaCollection(incoming()) &&
+        incoming().collectedByUid == request.auth.uid && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+      allow update: if isValidId(entryId) && isSignedIn() && isValidAreaCollection(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+      allow delete: if isValidId(entryId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
     }
 
     match /app_versions/{versionId} {

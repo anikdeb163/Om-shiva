@@ -101,7 +101,17 @@ data class AppStrings(
     val updateAvailable: String,
     val mandatoryUpdate: String,
     val downloadApk: String,
-    val offlineNotice: String
+    val offlineNotice: String,
+    val monthlyChandaTitle: String,
+    val areaCollectionTitle: String,
+    val exportExcel: String,
+    val paymentSettingsTitle: String,
+    val totalMonthlyChanda: String,
+    val totalMonthlyDue: String,
+    val totalAreaCollection: String,
+    val updateMyProfile: String,
+    val samityOverviewTitle: String,
+    val personalNoticesTitle: String
 )
 
 val BengaliStrings = AppStrings(
@@ -193,7 +203,17 @@ val BengaliStrings = AppStrings(
     updateAvailable = "নতুন সংস্করণ উপলব্ধ",
     mandatoryUpdate = "বাধ্যতামূলক আপডেট প্রয়োজন",
     downloadApk = "APK ডাউনলোড করুন",
-    offlineNotice = "অফলাইন মোড — সংরক্ষিত তথ্য প্রদর্শিত হচ্ছে"
+    offlineNotice = "অফলাইন মোড — সংরক্ষিত তথ্য প্রদর্শিত হচ্ছে",
+    monthlyChandaTitle = "মাসিক চাঁদা ও বকেয়া",
+    areaCollectionTitle = "এলাকার চাঁদা সংগ্রহ",
+    exportExcel = "Excel ডাউনলোড",
+    paymentSettingsTitle = "ব্যাংক ও QR পেমেন্ট সেটিংস",
+    totalMonthlyChanda = "মাসিক চাঁদা আদায়",
+    totalMonthlyDue = "মোট বকেয়া চাঁদা",
+    totalAreaCollection = "এলাকার চাঁদা",
+    updateMyProfile = "আমার প্রোফাইল আপডেট করুন",
+    samityOverviewTitle = "সমিতি আর্থিক ও অগ্রগতি ড্যাশবোর্ড",
+    personalNoticesTitle = "আপনার জরুরি ও ব্যক্তিগত নোটিশ"
 )
 
 val EnglishStrings = AppStrings(
@@ -285,7 +305,17 @@ val EnglishStrings = AppStrings(
     updateAvailable = "Update Available",
     mandatoryUpdate = "Mandatory Update Required",
     downloadApk = "Download APK",
-    offlineNotice = "Offline mode — showing cached records"
+    offlineNotice = "Offline mode — showing cached records",
+    monthlyChandaTitle = "Monthly Chanda & Dues",
+    areaCollectionTitle = "Area Collections",
+    exportExcel = "Export Excel",
+    paymentSettingsTitle = "Bank & QR Payment Settings",
+    totalMonthlyChanda = "Chanda Collected",
+    totalMonthlyDue = "Total Chanda Due",
+    totalAreaCollection = "Area Collection",
+    updateMyProfile = "Update My Profile",
+    samityOverviewTitle = "Samity Analytics Dashboard",
+    personalNoticesTitle = "Personal & Urgent Notices"
 )
 
 fun stringsFor(lang: AppLang): AppStrings = when (lang) {

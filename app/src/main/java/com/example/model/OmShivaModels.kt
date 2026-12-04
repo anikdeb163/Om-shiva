@@ -517,7 +517,91 @@ data class AppConfigDoc(
     val totalDonations: Double = 0.0,
     val totalIncome: Double = 0.0,
     val totalExpenses: Double = 0.0,
+    val totalMonthlyChanda: Double = 0.0,
+    val totalMonthlyDue: Double = 0.0,
+    val totalAreaCollection: Double = 0.0,
     val availableFunds: Double = 0.0,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentSettingsDoc(
+    @DocumentId val id: String = "payment_settings",
+    val configType: String = "PAYMENT_SETTINGS",
+    val defaultMonthlyChanda: Double = 200.0,
+    val bankName: String = "",
+    val bankAccountName: String = "",
+    val bankAccountNumber: String = "",
+    val bankBranchOrRouting: String = "",
+    val bkashNumber: String = "",
+    val nagadNumber: String = "",
+    val rocketNumber: String = "",
+    val paymentInstructions: String = "",
+    val qrPayloadText: String = "",
+    val paymentQrImageUrl: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class MonthlyChandaRecord(
+    @DocumentId val id: String = "",
+    val memberId: String = "",
+    val memberUid: String = "",
+    val memberNumber: String = "",
+    val memberName: String = "",
+    val memberPhone: String = "",
+    val monthKey: String = "",
+    val monthLabel: String = "",
+    val amount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val status: String = "DUE",
+    val paymentMethod: String = "",
+    val transactionId: String = "",
+    val receiptNumber: String = "",
+    val notes: String = "",
+    val paidAtMillis: Long = 0L,
+    val verifiedByUid: String = "",
+    val recordedByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AreaCampaign(
+    @DocumentId val id: String = "",
+    val areaName: String = "",
+    val campaignTitle: String = "",
+    val targetAmount: Double = 0.0,
+    val collectedAmount: Double = 0.0,
+    val entryCount: Long = 0L,
+    val collectorName: String = "",
+    val status: String = "ACTIVE",
+    val notes: String = "",
+    val createdByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AreaCollectionEntry(
+    @DocumentId val id: String = "",
+    val campaignId: String = "",
+    val areaName: String = "",
+    val donorName: String = "",
+    val phone: String = "",
+    val houseOrShop: String = "",
+    val amount: Double = 0.0,
+    val paymentMethod: String = "CASH",
+    val receiptNumber: String = "",
+    val notes: String = "",
+    val collectedByUid: String = "",
+    val collectedByName: String = "",
+    val dateMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

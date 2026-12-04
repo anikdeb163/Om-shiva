@@ -25,8 +25,10 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HowToVote
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -80,6 +82,8 @@ fun MoreServicesHubScreen(
     val unreadCount = vm.notifications.collectAsState().value.count { !it.readByUids.contains(vm.currentUserId) }
 
     val itemsList = buildList {
+        add(ServiceHubItem(strings.monthlyChandaTitle, "ব্যাংক, QR, ব্যক্তিগত হিসাব ও বকেয়া", Routes.MONTHLY_CHANDA, Icons.Default.Payments, SaffronPrimary, SaffronContainer, "hub_monthly_chanda"))
+        add(ServiceHubItem(strings.areaCollectionTitle, "কাস্টম এলাকা, PDF ও Excel রিপোর্ট", Routes.AREA_COLLECTION, Icons.Default.LocationOn, RoyalBlueAccent, RoyalBlueLight, "hub_area_collection"))
         add(ServiceHubItem(strings.digitalIdCard, strings.scanQr, Routes.DIGITAL_CARD, Icons.Default.Badge, SaffronPrimary, SaffronContainer, "hub_digital_card"))
         add(ServiceHubItem(strings.donationsTitle, strings.donateNow, Routes.DONATIONS, Icons.Default.VolunteerActivism, RoyalBlueAccent, RoyalBlueLight, "hub_donations"))
         add(ServiceHubItem(strings.committeesTitle, "Executive & Puja Committees", Routes.COMMITTEES, Icons.Default.Groups, SacredGold, SacredGoldLight, "hub_committees"))

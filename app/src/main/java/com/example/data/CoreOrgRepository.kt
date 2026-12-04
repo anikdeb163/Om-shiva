@@ -415,6 +415,15 @@ class CoreOrgRepository(
                     updates["approvalStatus"] = member.approvalStatus
                 }
                 docRef.update(updates).await()
+                if (targetOwnerUid == actorUid) {
+                    db.collection("users").document(actorUid).update(
+                        mapOf(
+                            "displayName" to member.fullName.trim().take(100),
+                            "phone" to member.phone.trim().take(30),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
                 if (isAdminCreating) {
                     recalculateMemberStats()
                 }

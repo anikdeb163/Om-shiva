@@ -23,10 +23,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,9 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +67,7 @@ import androidx.credentials.CredentialManager
 import com.example.config.SuperAdminConfig
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
+import com.example.model.MemberProfile
 import com.example.model.OrgPermission
 import com.example.model.OrgRole
 import com.example.ui.auth.CredentialAuthHelper
@@ -80,6 +84,7 @@ import com.example.ui.theme.SaffronPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.ImageEncodingUtils
 import com.example.viewmodel.OmShivaViewModel
+import com.example.viewmodel.UiState
 
 @Composable
 fun ProfileScreen(
@@ -95,7 +100,17 @@ fun ProfileScreen(
     val access by vm.accessContext.collectAsState()
     val lang by vm.language.collectAsState()
     val notifEnabled by vm.notificationsEnabled.collectAsState()
+    val membersState by vm.membersState.collectAsState()
+    val chandaList by vm.monthlyChandaList.collectAsState()
+
+    val myMember = ((membersState as? UiState.Success)?.data ?: emptyList())
+        .firstOrNull { it.userId == vm.currentUserId }
+    val myChandas = chandaList.filter { it.memberUid == vm.currentUserId }
+    val myPaid = myChandas.filter { it.status == "PAID" }.sumOf { if (it.paidAmount > 0) it.paidAmount else it.amount }
+    val myDue = myChandas.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
+
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showEditMyProfile by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = IvoryBackground,
@@ -106,6 +121,43 @@ fun ProfileScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (myMember != null) {
+                item {
+                    DigitalIdCardView(
+                        member = myMember,
+                        myPaidTotal = myPaid,
+                        myDueTotal = myDue
+                    )
+                }
+            }
+
+            item {
+                Button(
+                    onClick = { showEditMyProfile = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.updateMyProfile)
+                }
+            }
+
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onNavigate(Routes.DIGITAL_CARD) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Badge, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ডিজিটাল ID")
+                    }
+                    OutlinedButton(onClick = { onNavigate(Routes.MONTHLY_CHANDA) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Payments, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("আমার চাঁদা")
+                    }
+                }
+            }
+
             item {
                 OmCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -200,6 +252,23 @@ fun ProfileScreen(
         }
     }
 
+    if (showEditMyProfile) {
+        MemberFormDialog(
+            initial = myMember ?: MemberProfile(
+                userId = vm.currentUserId,
+                fullName = access.userAccount?.displayName.orEmpty(),
+                email = access.userAccount?.email.orEmpty(),
+                phone = access.userAccount?.phone.orEmpty()
+            ),
+            isAdmin = access.has(OrgPermission.MANAGE_MEMBERS),
+            onDismiss = { showEditMyProfile = false },
+            onSave = { updated, photoUri ->
+                vm.saveMember(updated, photoUri)
+                showEditMyProfile = false
+            }
+        )
+    }
+
     if (showSignOutConfirm) {
         ConfirmActionDialog(
             title = strings.signOut,
@@ -240,12 +309,12 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             }
         } else {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                TabRow(selectedTabIndex = selectedTab) {
-                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Roles") })
-                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users") })
-                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Settings") })
-                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Logs") })
-                    Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Backups") })
+                ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
+                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Roles", maxLines = 1) })
+                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users", maxLines = 1) })
+                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Settings", maxLines = 1) })
+                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Logs", maxLines = 1) })
+                    Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Backups", maxLines = 1) })
                 }
 
                 LazyColumn(
@@ -313,17 +382,21 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                 var addr by remember(orgInfo) { mutableStateOf(orgInfo?.officeAddress ?: "") }
                                 var repo by remember(orgInfo) { mutableStateOf(orgInfo?.githubRepo ?: "") }
 
-                                OmCard {
-                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OmCard(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
                                         Text("Organization & Emergency Settings", style = MaterialTheme.typography.titleMedium)
-                                        OutlinedTextField(orgName, { orgName = it }, label = { Text("Organization Name") }, singleLine = true)
-                                        OutlinedTextField(phone, { phone = it }, label = { Text("Emergency Phone") }, singleLine = true)
-                                        OutlinedTextField(email, { email = it }, label = { Text("Emergency Email") }, singleLine = true)
-                                        OutlinedTextField(addr, { addr = it }, label = { Text("Office / Temple Address") })
-                                        OutlinedTextField(repo, { repo = it }, label = { Text("GitHub Repo (owner/repo)") }, singleLine = true)
+                                        OutlinedTextField(orgName, { orgName = it }, label = { Text("Organization Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(phone, { phone = it }, label = { Text("Emergency Phone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(email, { email = it }, label = { Text("Emergency Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(addr, { addr = it }, label = { Text("Office / Temple Address") }, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(repo, { repo = it }, label = { Text("GitHub Repo (owner/repo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                         Button(
                                             enabled = access.has(OrgPermission.MANAGE_SETTINGS),
-                                            onClick = { vm.saveOrgSettings(orgName, phone, email, addr, repo) }
+                                            onClick = { vm.saveOrgSettings(orgName, phone, email, addr, repo) },
+                                            modifier = Modifier.fillMaxWidth()
                                         ) { Text(strings.save) }
                                     }
                                 }

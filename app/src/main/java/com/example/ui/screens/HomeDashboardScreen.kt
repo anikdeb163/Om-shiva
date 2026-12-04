@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bloodtype
@@ -29,7 +30,10 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VolunteerActivism
@@ -48,12 +52,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.config.SuperAdminConfig
@@ -70,11 +78,10 @@ import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.ErrorCrimsonBg
 import com.example.ui.theme.IvoryBackground
 import com.example.ui.theme.RoyalBlueAccent
-import com.example.ui.theme.RoyalBlueLight
 import com.example.ui.theme.SacredGold
 import com.example.ui.theme.SacredGoldLight
-import com.example.ui.theme.SaffronContainer
 import com.example.ui.theme.SaffronPrimary
+import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberBg
@@ -94,11 +101,20 @@ fun HomeDashboardScreen(
     val meetings by vm.meetings.collectAsState()
     val notices by vm.notices.collectAsState()
     val notifications by vm.notifications.collectAsState()
+    val chandaList by vm.monthlyChandaList.collectAsState()
+    val areaCampaigns by vm.areaCampaigns.collectAsState()
     val versions by vm.appVersions.collectAsState()
     val membersState by vm.membersState.collectAsState()
     val lang by vm.language.collectAsState()
 
     val unreadCount = notifications.count { !it.readByUids.contains(vm.currentUserId) }
+    val personalUrgentAlerts = notifications.filter {
+        it.targetType == "USER" && it.targetUid == vm.currentUserId && !it.readByUids.contains(vm.currentUserId)
+    }
+    val myChandas = chandaList.filter { it.memberUid == vm.currentUserId }
+    val myPaidTotal = myChandas.filter { it.status == "PAID" }.sumOf { if (it.paidAmount > 0) it.paidAmount else it.amount }
+    val myDueTotal = myChandas.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
+
     val latestVersion = versions.maxByOrNull { it.versionCode }
     val hasUpdate = latestVersion != null && latestVersion.versionCode > vm.currentVersionCode
 
@@ -142,12 +158,13 @@ fun HomeDashboardScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Hero Welcome Card
+            // Hero Samity Welcome + Personal Chanda Status Card
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    shadowElevation = 4.dp
+                    shadowElevation = 4.dp,
+                    onClick = { onNavigate(Routes.MONTHLY_CHANDA) }
                 ) {
                     Box(
                         modifier = Modifier
@@ -156,39 +173,111 @@ fun HomeDashboardScreen(
                             )
                             .padding(20.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                border = BorderStroke(2.dp, SacredGold)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.om_shiva_logo),
-                                    contentDescription = "Om Shiva Emblem",
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(CircleShape)
-                                )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${strings.welcomeBack}, ${access.userAccount?.displayName?.ifBlank { "Devotee" } ?: "Devotee"}",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = Color.White
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                val roleTitle = if (lang == AppLang.BN) access.role.titleBn else access.role.titleEn
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    color = Color.White.copy(alpha = 0.2f),
-                                    shape = RoundedCornerShape(50)
+                                    shape = CircleShape,
+                                    border = BorderStroke(2.dp, SacredGold)
                                 ) {
-                                    Text(
-                                        text = roleTitle,
-                                        color = SacredGoldLight,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    Image(
+                                        painter = painterResource(id = R.drawable.om_shiva_logo),
+                                        contentDescription = "Om Shiva Emblem",
+                                        modifier = Modifier
+                                            .size(60.dp)
+                                            .clip(CircleShape)
                                     )
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${strings.welcomeBack}, ${access.userAccount?.displayName?.ifBlank { "Member" } ?: "Member"}",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    val roleTitle = if (lang == AppLang.BN) access.role.titleBn else access.role.titleEn
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = roleTitle,
+                                            color = SacredGoldLight,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("আমার মাসিক চাঁদা", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+                                        Text(
+                                            "জমা: ${formatCurrency(myPaidTotal)} • বকেয়া: ${formatCurrency(myDueTotal)}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (myDueTotal > 0) SacredGoldLight else Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Surface(color = Color.White, shape = RoundedCornerShape(50)) {
+                                        Text(
+                                            text = if (myDueTotal > 0) "পেমেন্ট করুন" else "হিসাব দেখুন",
+                                            color = RoyalBlueAccent,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Personal Urgent Notices targeted to this user
+            if (personalUrgentAlerts.isNotEmpty()) {
+                item {
+                    Text(strings.personalNoticesTitle, style = MaterialTheme.typography.titleMedium, color = ErrorCrimson)
+                    Spacer(Modifier.height(6.dp))
+                    personalUrgentAlerts.take(3).forEach { alert ->
+                        Surface(
+                            color = ErrorCrimsonBg,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, ErrorCrimson.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(alert.title, style = MaterialTheme.typography.titleMedium, color = ErrorCrimson, modifier = Modifier.weight(1f))
+                                    StatusPill("ব্যক্তিগত", "EMERGENCY")
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(alert.body, style = MaterialTheme.typography.bodyMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = { vm.markNotificationRead(alert.id) }) {
+                                        Icon(Icons.Default.MarkEmailRead, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("পড়েছি")
+                                    }
                                 }
                             }
                         }
@@ -206,11 +295,7 @@ fun HomeDashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = strings.superAdminNotConfigured,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = WarningAmber
-                            )
+                            Text(strings.superAdminNotConfigured, style = MaterialTheme.typography.bodyMedium, color = WarningAmber)
                             TextButton(onClick = { onNavigate(Routes.PROFILE) }) {
                                 Text(strings.profileTitle)
                             }
@@ -223,10 +308,7 @@ fun HomeDashboardScreen(
             if (hasUpdate && latestVersion != null) {
                 item {
                     OmCard(onClick = { onNavigate(Routes.APP_UPDATES) }) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = SaffronPrimary)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -246,48 +328,38 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Dynamic Organizational Metrics
+            // Advanced Samity Metrics Grid
             item {
+                val monthlyCollected = stats?.totalMonthlyChanda ?: 0.0
+                val monthlyDue = stats?.totalMonthlyDue ?: 0.0
+                val areaTotal = (stats?.totalAreaCollection ?: 0.0).takeIf { it > 0.0 } ?: areaCampaigns.sumOf { it.collectedAmount }
+                val totalIncomePlus = (stats?.totalIncome ?: 0.0) + (stats?.totalDonations ?: 0.0) + monthlyCollected + areaTotal
+                val totalExpense = stats?.totalExpenses ?: 0.0
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StatTile(
-                            title = strings.totalMembers,
-                            value = (stats?.totalMembers ?: 0L).toString(),
-                            accent = RoyalBlueAccent,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatTile(
-                            title = strings.activeMembers,
-                            value = (stats?.activeMembers ?: 0L).toString(),
-                            accent = SaffronPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Text(strings.samityOverviewTitle, style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(strings.totalMembers, (stats?.totalMembers ?: 0L).toString(), RoyalBlueAccent, Modifier.weight(1f))
+                        StatTile(strings.activeMembers, (stats?.activeMembers ?: 0L).toString(), SaffronPrimary, Modifier.weight(1f))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StatTile(
-                            title = strings.totalFunds,
-                            value = formatCurrency(stats?.availableFunds ?: 0.0),
-                            accent = SacredGold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatTile(
-                            title = strings.totalDonations,
-                            value = formatCurrency(stats?.totalDonations ?: 0.0),
-                            accent = RoyalBlueAccent,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(strings.totalFunds, formatCurrency(stats?.availableFunds ?: 0.0), SacredGold, Modifier.weight(1f))
+                        StatTile(strings.totalMonthlyChanda, formatCurrency(monthlyCollected), SuccessGreen, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
                     }
-                    StatTile(
-                        title = strings.totalExpenses,
-                        value = formatCurrency(stats?.totalExpenses ?: 0.0),
-                        accent = ErrorCrimson,
-                        modifier = Modifier.fillMaxWidth()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(strings.totalMonthlyDue, formatCurrency(monthlyDue), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
+                        StatTile(strings.totalAreaCollection, formatCurrency(areaTotal), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.AREA_COLLECTION) })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(strings.totalDonations, formatCurrency(stats?.totalDonations ?: 0.0), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.DONATIONS) })
+                        StatTile(strings.totalExpenses, formatCurrency(totalExpense), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.FINANCE) })
+                    }
+
+                    SamityAnalyticsCard(
+                        chandaCollected = monthlyCollected,
+                        chandaDue = monthlyDue,
+                        totalInflow = totalIncomePlus,
+                        totalExpense = totalExpense
                     )
                 }
             }
@@ -297,25 +369,15 @@ fun HomeDashboardScreen(
                 Text(strings.quickActions, style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    item {
-                        QuickActionButton(strings.digitalIdCard, Icons.Default.Badge) { onNavigate(Routes.DIGITAL_CARD) }
-                    }
-                    item {
-                        QuickActionButton(strings.donationsTitle, Icons.Default.VolunteerActivism) { onNavigate(Routes.DONATIONS) }
-                    }
-                    item {
-                        QuickActionButton(strings.bloodDonorsTitle, Icons.Default.Bloodtype) { onNavigate(Routes.BLOOD_DONORS) }
-                    }
-                    item {
-                        QuickActionButton(strings.committeesTitle, Icons.Default.Groups) { onNavigate(Routes.COMMITTEES) }
-                    }
-                    item {
-                        QuickActionButton(strings.noticesTitle, Icons.Default.Campaign) { onNavigate(Routes.NOTICES) }
-                    }
+                    item { QuickActionButton(strings.monthlyChandaTitle, Icons.Default.Payments) { onNavigate(Routes.MONTHLY_CHANDA) } }
+                    item { QuickActionButton(strings.areaCollectionTitle, Icons.Default.LocationOn) { onNavigate(Routes.AREA_COLLECTION) } }
+                    item { QuickActionButton(strings.digitalIdCard, Icons.Default.Badge) { onNavigate(Routes.DIGITAL_CARD) } }
+                    item { QuickActionButton(strings.noticesTitle, Icons.Default.Campaign) { onNavigate(Routes.NOTICES) } }
+                    item { QuickActionButton(strings.donationsTitle, Icons.Default.VolunteerActivism) { onNavigate(Routes.DONATIONS) } }
+                    item { QuickActionButton(strings.bloodDonorsTitle, Icons.Default.Bloodtype) { onNavigate(Routes.BLOOD_DONORS) } }
+                    item { QuickActionButton(strings.committeesTitle, Icons.Default.Groups) { onNavigate(Routes.COMMITTEES) } }
                     if (access.isAnyAdmin) {
-                        item {
-                            QuickActionButton(strings.adminPanelTitle, Icons.Default.AdminPanelSettings) { onNavigate(Routes.ADMIN_PANEL) }
-                        }
+                        item { QuickActionButton(strings.adminPanelTitle, Icons.Default.AdminPanelSettings) { onNavigate(Routes.ADMIN_PANEL) } }
                     }
                 }
             }
@@ -335,11 +397,8 @@ fun HomeDashboardScreen(
                                 .padding(vertical = 4.dp)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(notice.title, style = MaterialTheme.typography.titleMedium, color = ErrorCrimson)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(notice.title, style = MaterialTheme.typography.titleMedium, color = ErrorCrimson, modifier = Modifier.weight(1f))
                                     StatusPill(notice.category, notice.category)
                                 }
                                 Spacer(Modifier.height(4.dp))
@@ -359,15 +418,9 @@ fun HomeDashboardScreen(
                     EmptyStateView(strings.noDataYet, Icons.Default.Event)
                 } else {
                     upcomingEv.take(3).forEach { ev ->
-                        OmCard(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            onClick = { onNavigate(Routes.EVENTS) }
-                        ) {
+                        OmCard(modifier = Modifier.padding(vertical = 4.dp), onClick = { onNavigate(Routes.EVENTS) }) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(ev.title, style = MaterialTheme.typography.titleMedium)
                                     StatusPill(ev.pujaType.replace('_', ' '), "GOLD")
                                 }
@@ -387,10 +440,7 @@ fun HomeDashboardScreen(
                     EmptyStateView(strings.noDataYet)
                 } else {
                     upcomingMtg.take(3).forEach { mtg ->
-                        OmCard(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            onClick = { onNavigate(Routes.MEETINGS) }
-                        ) {
+                        OmCard(modifier = Modifier.padding(vertical = 4.dp), onClick = { onNavigate(Routes.MEETINGS) }) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(mtg.title, style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(4.dp))
@@ -401,22 +451,16 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Recent Notices & Activities
+            // Recent Notices
             item {
                 SectionHeader(strings.recentNotices) { onNavigate(Routes.NOTICES) }
                 if (notices.isEmpty()) {
                     EmptyStateView(strings.noDataYet)
                 } else {
                     notices.take(3).forEach { notice ->
-                        OmCard(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            onClick = { onNavigate(Routes.NOTICES) }
-                        ) {
+                        OmCard(modifier = Modifier.padding(vertical = 4.dp), onClick = { onNavigate(Routes.NOTICES) }) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(notice.title, style = MaterialTheme.typography.titleMedium)
                                     StatusPill(notice.category)
                                 }
@@ -432,19 +476,12 @@ fun HomeDashboardScreen(
             item {
                 val memberList = (membersState as? UiState.Success)?.data ?: emptyList()
                 OmCard(onClick = { onNavigate(Routes.BIRTHDAYS) }) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Cake, contentDescription = null, tint = SaffronPrimary)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.birthdayReminders, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Recorded DOB profiles: ${memberList.count { it.dateOfBirth.isNotBlank() }}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
-                            )
+                            Text("Recorded DOB profiles: ${memberList.count { it.dateOfBirth.isNotBlank() }}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         }
                     }
                 }
@@ -487,21 +524,88 @@ fun HomeDashboardScreen(
 }
 
 @Composable
+private fun SamityAnalyticsCard(
+    chandaCollected: Double,
+    chandaDue: Double,
+    totalInflow: Double,
+    totalExpense: Double
+) {
+    val chandaTotal = (chandaCollected + chandaDue).coerceAtLeast(1.0)
+    val chandaRatio = (chandaCollected / chandaTotal).toFloat().coerceIn(0f, 1f)
+    val flowTotal = (totalInflow + totalExpense).coerceAtLeast(1.0)
+    val inflowRatio = (totalInflow / flowTotal).toFloat().coerceIn(0f, 1f)
+
+    OmCard {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = RoyalBlueAccent)
+                Spacer(Modifier.width(8.dp))
+                Text("সমিতির আর্থিক বিশ্লেষণ", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
+            }
+            Text(
+                "চাঁদা আদায় বনাম বকেয়া (${(chandaRatio * 100).toInt()}% আদায়)",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary
+            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+            ) {
+                val r = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(color = Color(0xFFFFE0E0), size = size, cornerRadius = r)
+                if (chandaRatio > 0f) {
+                    drawRoundRect(
+                        color = SuccessGreen,
+                        size = Size(size.width * chandaRatio, size.height),
+                        cornerRadius = r
+                    )
+                }
+            }
+            Text(
+                "মোট আয় (${formatCurrency(totalInflow)}) বনাম ব্যয় (${formatCurrency(totalExpense)})",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary
+            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+            ) {
+                val r = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(color = Color(0xFFFBE9E7), size = size, cornerRadius = r)
+                if (inflowRatio > 0f) {
+                    drawRoundRect(
+                        color = RoyalBlueAccent,
+                        topLeft = Offset.Zero,
+                        size = Size(size.width * inflowRatio, size.height),
+                        cornerRadius = r
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatTile(
     title: String,
     value: String,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
-    OmCard(modifier = modifier) {
+    OmCard(modifier = modifier, onClick = onClick) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text(title, style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 color = accent,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

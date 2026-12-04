@@ -17,6 +17,8 @@ import com.example.model.ActivityLog
 import com.example.model.Administrator
 import com.example.model.AppConfigDoc
 import com.example.model.AppVersion
+import com.example.model.AreaCampaign
+import com.example.model.AreaCollectionEntry
 import com.example.model.BackupRecord
 import com.example.model.BloodDonor
 import com.example.model.Committee
@@ -32,10 +34,12 @@ import com.example.model.LedgerTransaction
 import com.example.model.Meeting
 import com.example.model.MeetingMinute
 import com.example.model.MemberProfile
+import com.example.model.MonthlyChandaRecord
 import com.example.model.Notice
 import com.example.model.NotificationItem
 import com.example.model.OrgPermission
 import com.example.model.OrgRole
+import com.example.model.PaymentSettingsDoc
 import com.example.model.Poll
 import com.example.model.PollVote
 import com.example.model.ReligiousEvent
@@ -248,6 +252,31 @@ class OmShivaViewModel(
                 uid = currentUserId
             )
         }.toSafeList(emptyList(), "transactions")
+
+    val paymentSettings: StateFlow<PaymentSettingsDoc?> =
+        financeRepo.observePaymentSettings().toSafeList(null, "paymentSettings")
+
+    val monthlyChandaList: StateFlow<List<MonthlyChandaRecord>> =
+        accessContext.flatMapLatest { ctx ->
+            financeRepo.observeMonthlyChanda(
+                canManageAll = ctx.has(OrgPermission.MANAGE_FINANCE) ||
+                    ctx.has(OrgPermission.APPROVE_TRANSACTIONS) ||
+                    ctx.has(OrgPermission.MANAGE_DONATIONS),
+                uid = currentUserId
+            )
+        }.toSafeList(emptyList(), "monthlyChanda")
+
+    val areaCampaigns: StateFlow<List<AreaCampaign>> =
+        financeRepo.observeAreaCampaigns().toSafeList(emptyList(), "areaCampaigns")
+
+    val areaCollections: StateFlow<List<AreaCollectionEntry>> =
+        accessContext.flatMapLatest { ctx ->
+            financeRepo.observeAreaCollections(
+                canManage = ctx.has(OrgPermission.MANAGE_FINANCE) ||
+                    ctx.has(OrgPermission.MANAGE_DONATIONS) ||
+                    ctx.has(OrgPermission.APPROVE_TRANSACTIONS)
+            )
+        }.toSafeList(emptyList(), "areaCollections")
 
     val events: StateFlow<List<ReligiousEvent>> =
         financeRepo.observeEvents().toSafeList(emptyList(), "events")
@@ -491,6 +520,91 @@ class OmShivaViewModel(
     fun verifyDonation(donation: DonationRecord, verify: Boolean) {
         runAction(if (verify) "Donation verified" else "Donation rejected") {
             financeRepo.verifyDonation(donation, verify)
+        }
+    }
+
+    fun savePaymentSettings(settings: PaymentSettingsDoc, qrImageUri: Uri? = null) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            var qrUrl = settings.paymentQrImageUrl
+            if (qrImageUri != null) {
+                val up = communityRepo.prepareFirestoreImage("qr", qrImageUri)
+                if (up.isFailure) {
+                    _isBusy.value = false
+                    _actionMessage.value = "QR image error: ${up.exceptionOrNull()?.localizedMessage ?: "Failed to process QR"}"
+                    return@launch
+                }
+                qrUrl = up.getOrNull().orEmpty()
+            }
+            val res = financeRepo.savePaymentSettings(settings.copy(paymentQrImageUrl = qrUrl))
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { "Payment & QR settings saved" },
+                onFailure = { it.localizedMessage ?: "Failed to save payment settings" }
+            )
+        }
+    }
+
+    fun generateMonthlyChandaForMonth(monthKey: String, monthLabel: String, amount: Double) {
+        val members = (membersState.value as? UiState.Success)?.data ?: emptyList()
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = financeRepo.generateMonthlyChandaBatch(monthKey, monthLabel, amount, members)
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { count ->
+                    if (count > 0) "Generated dues for $count members ($monthLabel)"
+                    else "All active approved members already have an entry for $monthLabel"
+                },
+                onFailure = { it.localizedMessage ?: "Failed to generate monthly chanda" }
+            )
+        }
+    }
+
+    fun saveMonthlyChanda(record: MonthlyChandaRecord) {
+        val ctx = accessContext.value
+        val isAdminAction = ctx.has(OrgPermission.MANAGE_FINANCE) ||
+            ctx.has(OrgPermission.APPROVE_TRANSACTIONS) ||
+            ctx.has(OrgPermission.MANAGE_DONATIONS)
+        val msg = if (isAdminAction) "Monthly Chanda record saved" else "Payment submitted for admin verification"
+        runAction(msg) {
+            financeRepo.saveMonthlyChanda(record, isAdminAction)
+        }
+    }
+
+    fun verifyMonthlyChanda(record: MonthlyChandaRecord, approve: Boolean) {
+        runAction(if (approve) "Chanda payment verified" else "Marked as due again") {
+            financeRepo.verifyMonthlyChanda(record, approve)
+        }
+    }
+
+    fun deleteMonthlyChanda(dueId: String) {
+        runAction("Chanda record removed") {
+            financeRepo.deleteMonthlyChanda(dueId)
+        }
+    }
+
+    fun saveAreaCampaign(campaign: AreaCampaign) {
+        runAction("Area campaign saved") {
+            financeRepo.saveAreaCampaign(campaign)
+        }
+    }
+
+    fun deleteAreaCampaign(campaignId: String) {
+        runAction("Area campaign removed") {
+            financeRepo.deleteAreaCampaign(campaignId)
+        }
+    }
+
+    fun saveAreaCollectionEntry(entry: AreaCollectionEntry) {
+        runAction("Area collection entry saved") {
+            financeRepo.saveAreaCollectionEntry(entry)
+        }
+    }
+
+    fun deleteAreaCollectionEntry(entry: AreaCollectionEntry) {
+        runAction("Area collection entry removed") {
+            financeRepo.deleteAreaCollectionEntry(entry)
         }
     }
 

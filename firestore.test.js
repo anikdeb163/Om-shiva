@@ -394,3 +394,140 @@ test("Configured Super Admin UID has full administrative control and cannot be m
   await assertFails(aliceDb.collection("activity_logs").get());
   await assertFails(aliceDb.collection("backups").get());
 });
+
+test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifications enforce role & owner bounds", async () => {
+  const now = new Date(Date.now() - 3000);
+  const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Super Admin can save bank + QR payment settings
+  await assertSucceeds(
+    superAdminDb.collection("app_config").doc("payment_settings").set({
+      configType: "PAYMENT_SETTINGS",
+      defaultMonthlyChanda: 250,
+      bkashNumber: "01700000000",
+      bankAccountNumber: "1234567890",
+      paymentQrImageUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      updatedAt: now,
+    })
+  );
+
+  // Ordinary user can read payment settings, cannot overwrite them
+  await assertSucceeds(aliceDb.collection("app_config").doc("payment_settings").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("payment_settings").set({
+      configType: "PAYMENT_SETTINGS",
+      defaultMonthlyChanda: 1,
+      bkashNumber: "01999999999",
+      updatedAt: now,
+    })
+  );
+
+  // Super Admin generates DUE monthly chanda for Alice
+  await assertSucceeds(
+    superAdminDb.collection("monthly_dues").doc("chanda_m1_2026-12").set({
+      memberId: "m1",
+      memberUid: ALICE_UID,
+      memberNumber: "OS-2026-001",
+      memberName: "Alice Devi",
+      memberPhone: "01711111111",
+      monthKey: "2026-12",
+      monthLabel: "December 2026",
+      amount: 250,
+      paidAmount: 0,
+      status: "DUE",
+      paymentMethod: "",
+      transactionId: "",
+      receiptNumber: "",
+      notes: "",
+      paidAtMillis: 0,
+      verifiedByUid: "",
+      recordedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice can read own chanda list, cannot list all members' chanda or mark self PAID
+  await assertSucceeds(aliceDb.collection("monthly_dues").where("memberUid", "==", ALICE_UID).get());
+  await assertFails(aliceDb.collection("monthly_dues").get());
+  await assertFails(
+    aliceDb.collection("monthly_dues").doc("chanda_m1_2026-12").update({
+      status: "PAID",
+      paidAmount: 250,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Alice CAN submit PENDING_VERIFICATION with transactionId; Bob cannot touch Alice's record
+  await assertSucceeds(
+    aliceDb.collection("monthly_dues").doc("chanda_m1_2026-12").update({
+      paidAmount: 250,
+      status: "PENDING_VERIFICATION",
+      paymentMethod: "BKASH",
+      transactionId: "TXN998877",
+      notes: "Paid via bKash",
+      paidAtMillis: Date.now() - 1000,
+      recordedByUid: ALICE_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("monthly_dues").doc("chanda_m1_2026-12").get());
+
+  // Super Admin can create, edit, and delete area campaigns and entries; ordinary users cannot access area_collections PII
+  await assertSucceeds(
+    superAdminDb.collection("area_campaigns").doc("area_1").set({
+      areaName: "Uttar Para",
+      campaignTitle: "Puja Area Chanda",
+      targetAmount: 50000,
+      collectedAmount: 1000,
+      entryCount: 1,
+      collectorName: "Anik",
+      status: "ACTIVE",
+      notes: "",
+      createdByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    superAdminDb.collection("area_collections").doc("entry_1").set({
+      campaignId: "area_1",
+      areaName: "Uttar Para",
+      donorName: "Ramesh Pal",
+      phone: "01722222222",
+      houseOrShop: "Pal Store",
+      amount: 1000,
+      paymentMethod: "CASH",
+      receiptNumber: "AREA-1001",
+      notes: "",
+      collectedByUid: SUPER_ADMIN_UID,
+      collectedByName: "Super Admin",
+      dateMillis: Date.now() - 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("area_collections").get());
+  await assertSucceeds(superAdminDb.collection("area_collections").doc("entry_1").delete());
+  await assertSucceeds(superAdminDb.collection("area_campaigns").doc("area_1").delete());
+
+  // Targeted personal notification works for recipient UID only
+  await assertSucceeds(
+    superAdminDb.collection("notifications").doc("notif_alice").set({
+      title: "Urgent Personal Notice",
+      body: "Please update your profile.",
+      category: "EMERGENCY",
+      targetType: "USER",
+      targetUid: ALICE_UID,
+      targetRole: "",
+      readByUids: [],
+      sentByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("notifications").where("targetUid", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("notifications").where("targetUid", "==", ALICE_UID).get());
+});
+
