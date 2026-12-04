@@ -1,0 +1,811 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // SUPER ADMIN & ROLE-BASED ACCESS CONTROL HELPERS
+    // =========================================================================
+
+    function superAdminUid() {
+      return 'KGLvr7nWonW3VS0cFDwktZBOF8C2';
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && superAdminUid().size() > 0 && request.auth.uid == superAdminUid();
+    }
+
+    function adminDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/administrators/$(request.auth.uid));
+    }
+
+    function adminDocData() {
+      return get(/databases/$(database)/documents/administrators/$(request.auth.uid)).data;
+    }
+
+    function isActiveAdmin() {
+      return adminDocExists() && adminDocData().active == true;
+    }
+
+    function hasPermission(perm) {
+      return isSuperAdmin() || (isActiveAdmin() && perm in adminDocData().permissions);
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptInt(data, key) {
+      return !(key in data) || data[key] is int;
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is int || data[key] is float);
+    }
+
+    // =========================================================================
+    // VALIDATION HELPERS
+    // =========================================================================
+
+    function isValidUserAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.role in ['SUPER_ADMIN', 'PRESIDENT', 'GENERAL_SECRETARY', 'TREASURER', 'VICE_PRESIDENT', 'ASSISTANT_SECRETARY', 'COMMITTEE_MEMBER', 'SERVICE_COORDINATOR', 'GENERAL_MEMBER'] &&
+             data.accountStatus in ['ACTIVE', 'SUSPENDED'] &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.preferredLanguage in ['bn', 'en'] &&
+             data.notificationsEnabled is bool &&
+             isOptStr(data, 'email', 160) &&
+             isOptStr(data, 'phone', 30) &&
+             isOptStr(data, 'photoUrl', 1000) &&
+             isOptStr(data, 'fcmToken', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemberProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.membershipNumber is string && data.membershipNumber.size() >= 1 && data.membershipNumber.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'UNKNOWN'] &&
+             data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+             data.status in ['ACTIVE', 'INACTIVE', 'SUSPENDED'] &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.category in ['LIFETIME', 'GENERAL', 'PATRON', 'YOUTH', 'FOUNDER'] &&
+             isOptStr(data, 'fatherName', 120) &&
+             isOptStr(data, 'motherName', 120) &&
+             isOptStr(data, 'dateOfBirth', 30) &&
+             isOptStr(data, 'gender', 20) &&
+             isOptStr(data, 'email', 160) &&
+             isOptStr(data, 'presentAddress', 300) &&
+             isOptStr(data, 'permanentAddress', 300) &&
+             isOptStr(data, 'occupation', 100) &&
+             isOptStr(data, 'joiningDate', 30) &&
+             isOptStr(data, 'photoUrl', 350000) &&
+             isOptStr(data, 'emergencyContact', 120) &&
+             isOptStr(data, 'qrToken', 200) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdministrator(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['SUPER_ADMIN', 'PRESIDENT', 'GENERAL_SECRETARY', 'TREASURER', 'VICE_PRESIDENT', 'ASSISTANT_SECRETARY', 'COMMITTEE_MEMBER', 'SERVICE_COORDINATOR', 'GENERAL_MEMBER'] &&
+             data.permissions is list && data.permissions.size() <= 30 &&
+             (data.permissions.size() == 0 || data.permissions[0] is string) &&
+             data.active is bool &&
+             data.assignedByUid is string && data.assignedByUid.size() >= 1 && data.assignedByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommittee(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.termDuration is string && data.termDuration.size() >= 1 && data.termDuration.size() <= 60 &&
+             data.appointmentDate is string && data.appointmentDate.size() >= 4 && data.appointmentDate.size() <= 40 &&
+             data.currentCommittee is bool &&
+             isOptStr(data, 'description', 600) &&
+             data.createdByUid is string && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommitteeMember(data) {
+      return data.committeeId is string && isValidId(data.committeeId) &&
+             data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 120 &&
+             data.position is string && data.position.size() >= 2 && data.position.size() <= 80 &&
+             data.appointmentDate is string && data.appointmentDate.size() <= 40 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidIncome(data) {
+      return data.category in ['SUBSCRIPTION', 'MONTHLY_CONTRIBUTION', 'DONATION', 'SPECIAL_DONATION', 'FESTIVAL_CONTRIBUTION', 'OTHER'] &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+             data.fundId is string && data.fundId.size() >= 1 && data.fundId.size() <= 80 &&
+             data.referenceNumber is string && data.referenceNumber.size() >= 2 && data.referenceNumber.size() <= 80 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 400 &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             isOptStr(data, 'memberUid', 128) &&
+             isOptStr(data, 'memberName', 120) &&
+             isOptStr(data, 'receiptUrl', 1000) &&
+             isOptStr(data, 'approvedByUid', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExpense(data) {
+      return data.category in ['EVENT', 'RELIGIOUS_CEREMONY', 'ORGANIZATIONAL', 'CHARITY', 'EMERGENCY', 'OTHER'] &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+             data.fundId is string && data.fundId.size() >= 1 && data.fundId.size() <= 80 &&
+             data.referenceNumber is string && data.referenceNumber.size() >= 2 && data.referenceNumber.size() <= 80 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 400 &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             isOptStr(data, 'eventId', 128) &&
+             isOptStr(data, 'receiptUrl', 1000) &&
+             isOptStr(data, 'approvedByUid', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDonation(data) {
+      return data.donorUid is string && data.donorUid.size() >= 1 && data.donorUid.size() <= 128 &&
+             data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 120 &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+             data.category in ['GENERAL', 'PUJA', 'WELFARE', 'BUILDING', 'ANNADAN', 'EMERGENCY'] &&
+             data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'BANK', 'CARD', 'OTHER'] &&
+             data.transactionId is string && data.transactionId.size() >= 2 && data.transactionId.size() <= 100 &&
+             data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 300 &&
+             data.anonymous is bool &&
+             data.receiptNumber is string && data.receiptNumber.size() >= 2 && data.receiptNumber.size() <= 60 &&
+             data.status in ['PENDING', 'VERIFIED', 'REJECTED'] &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFund(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 50 &&
+             (data.totalIncome is int || data.totalIncome is float) && data.totalIncome >= 0 &&
+             (data.totalExpense is int || data.totalExpense is float) && data.totalExpense >= 0 &&
+             (data.currentBalance is int || data.currentBalance is float) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.type in ['INCOME', 'EXPENSE', 'DONATION'] &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+             data.fundId is string && data.fundId.size() >= 1 && data.fundId.size() <= 80 &&
+             data.referenceNumber is string && data.referenceNumber.size() >= 2 && data.referenceNumber.size() <= 80 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 400 &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.dateMillis is int && data.dateMillis > 0 &&
+             isOptStr(data, 'receiptUrl', 1000) &&
+             isOptStr(data, 'approvedByUid', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEvent(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.pujaType in ['DURGA_PUJA', 'KALI_PUJA', 'SARASWATI_PUJA', 'LAKSHMI_PUJA', 'SHIVA_PUJA', 'OTHER'] &&
+             data.eventDateMillis is int && data.eventDateMillis > 0 &&
+             data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 1500 &&
+             data.organizer is string && data.organizer.size() >= 2 && data.organizer.size() <= 120 &&
+             (data.budget is int || data.budget is float) && data.budget >= 0 &&
+             isOptNum(data, 'totalIncome') &&
+             isOptNum(data, 'totalExpense') &&
+             isOptStr(data, 'photoUrl', 350000) &&
+             isOptStr(data, 'announcement', 600) &&
+             isOptInt(data, 'participantCount') &&
+             data.createdByUid is string && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMeeting(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.dateTimeMillis is int && data.dateTimeMillis > 0 &&
+             data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+             data.agenda is string && data.agenda.size() >= 2 && data.agenda.size() <= 1500 &&
+             data.status in ['SCHEDULED', 'COMPLETED', 'CANCELLED'] &&
+             data.organizerUid is string && data.organizerUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotice(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+             data.body is string && data.body.size() >= 2 && data.body.size() <= 3000 &&
+             data.category in ['IMPORTANT', 'EMERGENCY', 'FESTIVAL', 'MEETING', 'GENERAL'] &&
+             data.important is bool &&
+             isOptStr(data, 'attachmentUrl', 1000) &&
+             isOptInt(data, 'expiryDateMillis') &&
+             data.publishedByUid is string && data.publishedByUid.size() <= 128 &&
+             isOptStr(data, 'publishedByName', 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWelfare(data) {
+      return data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 128 &&
+             data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 120 &&
+             data.beneficiaryName is string && data.beneficiaryName.size() >= 2 && data.beneficiaryName.size() <= 120 &&
+             data.assistanceType in ['FINANCIAL', 'MEDICAL', 'EDUCATIONAL', 'EMERGENCY', 'POOR_FAMILY'] &&
+             (data.requestedAmount is int || data.requestedAmount is float) && data.requestedAmount > 0 &&
+             isOptNum(data, 'approvedAmount') &&
+             data.description is string && data.description.size() >= 4 && data.description.size() <= 1500 &&
+             data.status in ['PENDING', 'APPROVED', 'DISBURSED', 'REJECTED'] &&
+             isOptStr(data, 'adminNotes', 600) &&
+             isOptStr(data, 'reviewedByUid', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBloodDonor(data) {
+      return data.donorUid is string && data.donorUid.size() >= 1 && data.donorUid.size() <= 128 &&
+             data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 120 &&
+             data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] &&
+             data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+             data.location is string && data.location.size() >= 2 && data.location.size() <= 200 &&
+             data.available is bool &&
+             isOptStr(data, 'lastDonationDate', 40) &&
+             isOptStr(data, 'emergencyContact', 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPoll(data) {
+      return data.question is string && data.question.size() >= 4 && data.question.size() <= 300 &&
+             data.options is list && data.options.size() >= 2 && data.options.size() <= 8 &&
+             data.options[0] is string &&
+             data.optionCounts is list && data.optionCounts.size() == data.options.size() &&
+             data.optionCounts[0] is int &&
+             data.deadlineMillis is int && data.deadlineMillis > 0 &&
+             data.active is bool &&
+             data.createdByUid is string && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComplaintOrSuggestion(data) {
+      return data.submittedByUid is string && data.submittedByUid.size() >= 1 && data.submittedByUid.size() <= 128 &&
+             isOptStr(data, 'submittedByName', 120) &&
+             data.anonymous is bool &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160 &&
+             data.description is string && data.description.size() >= 4 && data.description.size() <= 2000 &&
+             data.status in ['OPEN', 'IN_REVIEW', 'RESOLVED', 'CLOSED'] &&
+             isOptStr(data, 'adminResponse', 1000) &&
+             isOptStr(data, 'resolvedByUid', 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        (isSignedIn() && request.auth.uid == userId) ||
+        isSuperAdmin() ||
+        hasPermission('MANAGE_MEMBERS') ||
+        hasPermission('MANAGE_SETTINGS')
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_SETTINGS');
+
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
+        isSuperAdmin() || (
+          request.auth.uid == userId &&
+          incoming().userId == request.auth.uid &&
+          incoming().role == 'GENERAL_MEMBER' &&
+          incoming().accountStatus == 'ACTIVE' &&
+          incoming().approvalStatus == 'PENDING'
+        )
+      ) && incoming().keys().hasAll(['userId', 'displayName', 'role', 'accountStatus', 'approvalStatus', 'preferredLanguage', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+      incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'role', 'accountStatus', 'approvalStatus', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'createdAt', 'updatedAt']);
+
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (hasPermission('MANAGE_MEMBERS') &&
+          userId != superAdminUid() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'accountStatus', 'updatedAt'])) ||
+        (request.auth.uid == userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (
+        isSuperAdmin() ||
+        hasPermission('MANAGE_MEMBERS') ||
+        hasPermission('APPROVE_MEMBERS') ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() ||
+        hasPermission('MANAGE_MEMBERS') ||
+        hasPermission('APPROVE_MEMBERS') ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(memberId) && isSignedIn() && isValidMemberProfile(incoming()) && (
+        isSuperAdmin() ||
+        hasPermission('MANAGE_MEMBERS') ||
+        (incoming().userId == request.auth.uid &&
+         incoming().approvalStatus == 'PENDING' &&
+         incoming().status == 'INACTIVE')
+      );
+
+      allow update: if isValidId(memberId) && isSignedIn() && isValidMemberProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        hasPermission('MANAGE_MEMBERS') ||
+        (hasPermission('APPROVE_MEMBERS') &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'status', 'membershipNumber', 'qrToken', 'updatedAt'])) ||
+        (existing().userId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'fatherName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup', 'phone', 'email', 'presentAddress', 'permanentAddress', 'occupation', 'photoUrl', 'emergencyContact', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(memberId) && isSuperAdmin();
+    }
+
+    match /administrators/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (
+        request.auth.uid == adminUid || isSuperAdmin() || hasPermission('MANAGE_SETTINGS')
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_SETTINGS');
+      allow create, update, delete: if isValidId(adminUid) && isSuperAdmin() && (
+        request.method == 'delete' || isValidAdministrator(incoming())
+      );
+    }
+
+    match /roles/{roleId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isValidId(roleId) && isSuperAdmin();
+    }
+
+    match /permissions/{permissionId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isValidId(permissionId) && isSuperAdmin();
+    }
+
+    match /committees/{committeeId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(committeeId) && isValidCommittee(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_COMMITTEES')
+      );
+      allow delete: if isValidId(committeeId) && (isSuperAdmin() || hasPermission('MANAGE_COMMITTEES'));
+    }
+
+    match /committee_members/{cmId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(cmId) && isValidCommitteeMember(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_COMMITTEES')
+      );
+      allow delete: if isValidId(cmId) && (isSuperAdmin() || hasPermission('MANAGE_COMMITTEES'));
+    }
+
+    match /income/{incomeId} {
+      allow get: if isValidId(incomeId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') ||
+        (isSignedIn() && (existing().recordedByUid == request.auth.uid || existing().memberUid == request.auth.uid))
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') ||
+        (isSignedIn() && resource.data.memberUid == request.auth.uid);
+
+      allow create: if isValidId(incomeId) && isValidIncome(incoming()) &&
+        incoming().recordedByUid == request.auth.uid &&
+        (isSuperAdmin() || hasPermission('MANAGE_FINANCE'));
+
+      allow update: if isValidId(incomeId) && isValidIncome(incoming()) &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (existing().approvalStatus != 'APPROVED' && (hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_FINANCE')))
+      );
+
+      allow delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS')
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS');
+
+      allow create: if isValidId(expenseId) && isValidExpense(incoming()) &&
+        incoming().recordedByUid == request.auth.uid &&
+        (isSuperAdmin() || hasPermission('MANAGE_FINANCE'));
+
+      allow update: if isValidId(expenseId) && isValidExpense(incoming()) &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (existing().approvalStatus != 'APPROVED' && (hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_FINANCE')))
+      );
+
+      allow delete: if false;
+    }
+
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && (
+        isSuperAdmin() || hasPermission('MANAGE_DONATIONS') || hasPermission('MANAGE_FINANCE') ||
+        (isSignedIn() && existing().donorUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_DONATIONS') || hasPermission('MANAGE_FINANCE') ||
+        (isSignedIn() && resource.data.donorUid == request.auth.uid);
+
+      allow create: if isValidId(donationId) && isValidDonation(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_DONATIONS') || hasPermission('MANAGE_FINANCE') ||
+        (isSignedIn() && incoming().donorUid == request.auth.uid && incoming().status == 'PENDING')
+      );
+
+      allow update: if isValidId(donationId) && isValidDonation(incoming()) &&
+        incoming().donorUid == existing().donorUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (existing().status != 'VERIFIED' && (hasPermission('MANAGE_DONATIONS') || hasPermission('APPROVE_TRANSACTIONS')))
+      );
+
+      allow delete: if false;
+    }
+
+    match /funds/{fundId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(fundId) && isValidFund(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS')
+      );
+      allow delete: if false;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') ||
+        (isSignedIn() && existing().createdByUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') ||
+        (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+
+      allow create: if isValidId(transactionId) && isValidTransaction(incoming()) &&
+        incoming().createdByUid == request.auth.uid && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+
+      allow update: if isValidId(transactionId) && isValidTransaction(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (existing().approvalStatus != 'APPROVED' && hasPermission('APPROVE_TRANSACTIONS'))
+      );
+
+      allow delete: if false;
+    }
+
+    match /receipts/{receiptId} {
+      allow get: if isValidId(receiptId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isValidId(receiptId) && isSignedIn() &&
+        incoming().receiptNumber is string && incoming().receiptNumber.size() >= 2 &&
+        (incoming().amount is int || incoming().amount is float) && incoming().amount > 0 &&
+        isValidTimestamp(incoming().createdAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+      );
+      allow update, delete: if false;
+    }
+
+    match /events/{eventId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(eventId) && isValidEvent(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_EVENTS')
+      );
+      allow delete: if isValidId(eventId) && (isSuperAdmin() || hasPermission('MANAGE_EVENTS'));
+    }
+
+    match /event_budgets/{budgetId} {
+      allow get, list: if isSuperAdmin() || hasPermission('MANAGE_EVENTS') || hasPermission('MANAGE_FINANCE');
+      allow create, update: if isValidId(budgetId) && isSignedIn() &&
+        incoming().eventId is string && incoming().title is string && incoming().title.size() <= 140 &&
+        (incoming().amount is int || incoming().amount is float) && incoming().amount > 0 &&
+        isValidTimestamp(incoming().createdAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_EVENTS') || hasPermission('MANAGE_FINANCE')
+      );
+      allow delete: if isValidId(budgetId) && isSuperAdmin();
+    }
+
+    match /meetings/{meetingId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(meetingId) && isValidMeeting(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_MEETINGS')
+      );
+      allow delete: if isValidId(meetingId) && (isSuperAdmin() || hasPermission('MANAGE_MEETINGS'));
+    }
+
+    match /meeting_minutes/{minuteId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(minuteId) && isSignedIn() &&
+        incoming().meetingId is string && incoming().minutesText is string && incoming().minutesText.size() <= 5000 &&
+        isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_MEETINGS')
+      );
+      allow delete: if isValidId(minuteId) && isSuperAdmin();
+    }
+
+    match /notices/{noticeId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(noticeId) && isValidNotice(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_NOTICES')
+      );
+      allow delete: if isValidId(noticeId) && (isSuperAdmin() || hasPermission('MANAGE_NOTICES'));
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        existing().targetType == 'ALL' ||
+        existing().targetUid == request.auth.uid ||
+        isSuperAdmin() ||
+        hasPermission('MANAGE_NOTIFICATIONS')
+      );
+      allow list: if isSignedIn() && (
+        resource.data.targetType == 'ALL' ||
+        resource.data.targetUid == request.auth.uid ||
+        isSuperAdmin() ||
+        hasPermission('MANAGE_NOTIFICATIONS')
+      );
+      allow create: if isValidId(notificationId) && isSignedIn() &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 140 &&
+        incoming().body is string && incoming().body.size() >= 2 && incoming().body.size() <= 1000 &&
+        incoming().targetType in ['ALL', 'ROLE', 'USER'] &&
+        incoming().readByUids is list &&
+        isValidTimestamp(incoming().createdAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') || hasPermission('MANAGE_NOTICES')
+      );
+      allow update: if isValidId(notificationId) && isSignedIn() && (
+        isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']) &&
+         incoming().readByUids is list &&
+         request.auth.uid in incoming().readByUids)
+      );
+      allow delete: if isValidId(notificationId) && isSuperAdmin();
+    }
+
+    match /albums/{albumId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(albumId) && isSignedIn() &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 120 &&
+        incoming().description is string && incoming().description.size() <= 500 &&
+        isValidTimestamp(incoming().createdAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_GALLERY')
+      );
+      allow delete: if isValidId(albumId) && (isSuperAdmin() || hasPermission('MANAGE_GALLERY'));
+    }
+
+    match /gallery/{mediaId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(mediaId) && isSignedIn() &&
+        incoming().albumId is string && incoming().title is string && incoming().title.size() <= 140 &&
+        incoming().mediaUrl is string && incoming().mediaUrl.size() >= 5 && incoming().mediaUrl.size() <= 350000 &&
+        incoming().mediaType in ['IMAGE', 'VIDEO_LINK'] &&
+        isValidTimestamp(incoming().createdAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_GALLERY')
+      );
+      allow delete: if isValidId(mediaId) && (isSuperAdmin() || hasPermission('MANAGE_GALLERY'));
+    }
+
+    match /welfare_applications/{appId} {
+      allow get: if isValidId(appId) && (
+        isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
+        (isSignedIn() && existing().applicantUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
+        (isSignedIn() && resource.data.applicantUid == request.auth.uid);
+
+      allow create: if isValidId(appId) && isSignedIn() && isValidWelfare(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
+        (incoming().applicantUid == request.auth.uid && incoming().status == 'PENDING')
+      );
+
+      allow update: if isValidId(appId) && isSignedIn() && isValidWelfare(incoming()) &&
+        incoming().applicantUid == existing().applicantUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
+        (existing().applicantUid == request.auth.uid && existing().status == 'PENDING' &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['description', 'requestedAmount', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(appId) && isSuperAdmin();
+    }
+
+    match /blood_donors/{donorId} {
+      allow get: if isValidId(donorId) && (
+        isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
+        (isSignedIn() && existing().donorUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
+        (isSignedIn() && resource.data.donorUid == request.auth.uid);
+
+      allow create: if isValidId(donorId) && isSignedIn() && isValidBloodDonor(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
+        incoming().donorUid == request.auth.uid
+      );
+
+      allow update: if isValidId(donorId) && isSignedIn() && isValidBloodDonor(incoming()) &&
+        incoming().donorUid == existing().donorUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
+        existing().donorUid == request.auth.uid
+      );
+
+      allow delete: if isValidId(donorId) && (
+        isSuperAdmin() || hasPermission('MANAGE_MEMBERS') ||
+        (isSignedIn() && existing().donorUid == request.auth.uid)
+      );
+    }
+
+    match /polls/{pollId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(pollId) && isValidPoll(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_POLLS')
+      );
+      allow update: if isValidId(pollId) && isSignedIn() && isValidPoll(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_POLLS') ||
+        (existing().active == true &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['optionCounts', 'updatedAt']) &&
+         existsAfter(/databases/$(database)/documents/poll_votes/$(pollId + '_' + request.auth.uid)))
+      );
+      allow delete: if isValidId(pollId) && (isSuperAdmin() || hasPermission('MANAGE_POLLS'));
+    }
+
+    match /poll_votes/{voteId} {
+      allow get: if isValidId(voteId) && isSignedIn() && (
+        isSuperAdmin() || hasPermission('MANAGE_POLLS') || existing().voterUid == request.auth.uid
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_POLLS') ||
+        (isSignedIn() && resource.data.voterUid == request.auth.uid);
+
+      allow create: if isValidId(voteId) && isSignedIn() &&
+        incoming().pollId is string && isValidId(incoming().pollId) &&
+        incoming().voterUid == request.auth.uid &&
+        voteId == (incoming().pollId + '_' + request.auth.uid) &&
+        incoming().selectedOptionIndex is int && incoming().selectedOptionIndex >= 0 &&
+        isValidTimestamp(incoming().createdAt) &&
+        exists(/databases/$(database)/documents/polls/$(incoming().pollId));
+
+      allow update, delete: if false;
+    }
+
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && (
+        isSuperAdmin() || hasPermission('MANAGE_COMPLAINTS') ||
+        (isSignedIn() && existing().submittedByUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_COMPLAINTS') ||
+        (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+
+      allow create: if isValidId(complaintId) && isSignedIn() && isValidComplaintOrSuggestion(incoming()) &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().status == 'OPEN';
+
+      allow update: if isValidId(complaintId) && isSignedIn() && isValidComplaintOrSuggestion(incoming()) &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_COMPLAINTS')
+      );
+
+      allow delete: if isValidId(complaintId) && isSuperAdmin();
+    }
+
+    match /suggestions/{suggestionId} {
+      allow get: if isValidId(suggestionId) && (
+        isSuperAdmin() || hasPermission('MANAGE_COMPLAINTS') ||
+        (isSignedIn() && existing().submittedByUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_COMPLAINTS') ||
+        (isSignedIn() && resource.data.submittedByUid == request.auth.uid);
+
+      allow create: if isValidId(suggestionId) && isSignedIn() && isValidComplaintOrSuggestion(incoming()) &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().status == 'OPEN';
+
+      allow update: if isValidId(suggestionId) && isSignedIn() && isValidComplaintOrSuggestion(incoming()) &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_COMPLAINTS')
+      );
+
+      allow delete: if isValidId(suggestionId) && isSuperAdmin();
+    }
+
+    match /activity_logs/{logId} {
+      allow get, list: if isSuperAdmin() || hasPermission('VIEW_AUDIT_LOGS');
+      allow create: if isValidId(logId) && isSignedIn() &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().action is string && incoming().action.size() >= 2 && incoming().action.size() <= 100 &&
+        incoming().targetCollection is string && incoming().targetCollection.size() <= 80 &&
+        incoming().targetId is string && incoming().targetId.size() <= 128 &&
+        incoming().details is string && incoming().details.size() <= 1000 &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    match /app_config/{configId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(configId) && isSignedIn() &&
+        incoming().configType is string &&
+        isValidTimestamp(incoming().updatedAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_SETTINGS') ||
+        (configId == 'dashboard_stats' && (hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS') || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS')))
+      );
+      allow delete: if false;
+    }
+
+    match /app_versions/{versionId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isValidId(versionId) && (
+        isSuperAdmin() || hasPermission('MANAGE_VERSIONS')
+      );
+    }
+
+    match /backups/{backupId} {
+      allow get, list: if isSuperAdmin() || hasPermission('MANAGE_BACKUPS');
+      allow create, update: if isValidId(backupId) && isSignedIn() &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().backupType is string &&
+        incoming().status is string &&
+        isValidTimestamp(incoming().createdAt) && (
+        isSuperAdmin() || hasPermission('MANAGE_BACKUPS')
+      );
+      allow delete: if false;
+    }
+  }
+}

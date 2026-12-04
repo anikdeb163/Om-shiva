@@ -1,0 +1,563 @@
+package com.example.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import com.example.config.SuperAdminConfig
+import com.example.localization.AppLang
+import com.example.localization.LocalAppStrings
+import com.example.model.OrgPermission
+import com.example.model.OrgRole
+import com.example.ui.auth.CredentialAuthHelper
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.EmptyStateView
+import com.example.ui.components.OmCard
+import com.example.ui.components.OmTopBar
+import com.example.ui.components.StatusPill
+import com.example.ui.navigation.Routes
+import com.example.ui.theme.ErrorCrimson
+import com.example.ui.theme.IvoryBackground
+import com.example.ui.theme.RoyalBlueAccent
+import com.example.ui.theme.SaffronPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.util.ImageEncodingUtils
+import com.example.viewmodel.OmShivaViewModel
+
+@Composable
+fun ProfileScreen(
+    vm: OmShivaViewModel,
+    onNavigate: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember { CredentialManager.create(context) }
+
+    val access by vm.accessContext.collectAsState()
+    val lang by vm.language.collectAsState()
+    val notifEnabled by vm.notificationsEnabled.collectAsState()
+    var showSignOutConfirm by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = IvoryBackground,
+        topBar = { OmTopBar(title = strings.profileTitle, onBack = onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                OmCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(access.userAccount?.displayName ?: "Om Shiva User", style = MaterialTheme.typography.titleLarge)
+                        Text(access.userAccount?.email ?: "", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val roleLabel = if (lang == AppLang.BN) access.role.titleBn else access.role.titleEn
+                            StatusPill(roleLabel, "GOLD")
+                            StatusPill(access.userAccount?.approvalStatus ?: "PENDING", access.userAccount?.approvalStatus ?: "PENDING")
+                            StatusPill(access.userAccount?.accountStatus ?: "ACTIVE", access.userAccount?.accountStatus ?: "ACTIVE")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Firebase Auth UID:", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(vm.currentUserId, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Firebase UID", vm.currentUserId))
+                                vm.showMessage(strings.uidCopied)
+                            }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = strings.copyUid, tint = RoyalBlueAccent)
+                            }
+                        }
+                        if (SuperAdminConfig.SUPER_ADMIN_UID.isBlank()) {
+                            Text(
+                                strings.superAdminNotConfigured,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SaffronPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                OmCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(strings.languageLabel, style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppLang.entries.forEach { option ->
+                                FilterChip(
+                                    selected = lang == option,
+                                    onClick = { vm.setLanguage(option) },
+                                    label = { Text(option.label) },
+                                    modifier = Modifier.testTag("profile_lang_${option.code}")
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(strings.notificationsLabel, style = MaterialTheme.typography.bodyLarge)
+                            Switch(checked = notifEnabled, onCheckedChange = { vm.setNotificationsEnabled(it) })
+                        }
+                    }
+                }
+            }
+
+            if (access.isAnyAdmin) {
+                item {
+                    Button(
+                        onClick = { onNavigate(Routes.ADMIN_PANEL) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.adminPanelTitle)
+                    }
+                }
+            }
+
+            item {
+                OutlinedButton(
+                    onClick = { onNavigate(Routes.APP_UPDATES) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("${strings.appUpdatesTitle} (v${vm.currentVersionName})")
+                }
+            }
+
+            item {
+                Button(
+                    onClick = { showSignOutConfirm = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorCrimson, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().testTag("logout_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.signOut)
+                }
+            }
+        }
+    }
+
+    if (showSignOutConfirm) {
+        ConfirmActionDialog(
+            title = strings.signOut,
+            message = "Sign out of Om Shiva?",
+            confirmLabel = strings.signOut,
+            isDestructive = true,
+            onConfirm = {
+                showSignOutConfirm = false
+                CredentialAuthHelper.signOut(credentialManager, scope)
+            },
+            onDismiss = { showSignOutConfirm = false }
+        )
+    }
+}
+
+@Composable
+fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val access by vm.accessContext.collectAsState()
+    val users by vm.allUsers.collectAsState()
+    val admins by vm.administrators.collectAsState()
+    val logs by vm.activityLogs.collectAsState()
+    val backups by vm.backups.collectAsState()
+    val orgInfo by vm.orgInfo.collectAsState()
+    val lastBackupFile by vm.lastExportedBackupFile.collectAsState()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showAssignAdminDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = IvoryBackground,
+        topBar = { OmTopBar(title = strings.adminPanelTitle, onBack = onBack) }
+    ) { padding ->
+        if (!access.isAnyAdmin) {
+            Column(Modifier.fillMaxSize().padding(padding).padding(24.dp)) {
+                EmptyStateView("Administrator access required. Super Admin UID must be configured or a role assigned.")
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Roles") })
+                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users") })
+                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Settings") })
+                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Logs") })
+                    Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Backups") })
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when (selectedTab) {
+                        0 -> {
+                            if (access.isSuperAdmin) {
+                                item {
+                                    Button(onClick = { showAssignAdminDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("+ Assign Administrator & Permissions")
+                                    }
+                                }
+                            }
+                            if (admins.isEmpty()) {
+                                item { EmptyStateView("No delegated administrators yet.") }
+                            } else {
+                                items(admins, key = { it.id }) { adm ->
+                                    OmCard {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(adm.displayName, style = MaterialTheme.typography.titleMedium)
+                                                StatusPill(adm.role, "GOLD")
+                                            }
+                                            Text("UID: ${adm.userId}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                            Text("Permissions: ${adm.permissions.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
+                                            if (access.isSuperAdmin) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                    IconButton(onClick = { vm.removeAdmin(adm.userId) }) {
+                                                        Icon(Icons.Default.Delete, contentDescription = "Remove Admin", tint = ErrorCrimson)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        1 -> {
+                            items(users, key = { it.id }) { u ->
+                                OmCard {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(u.displayName, style = MaterialTheme.typography.titleMedium)
+                                            StatusPill(u.accountStatus, u.accountStatus)
+                                        }
+                                        Text("${u.email} • ${u.role}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                        Text("UID: ${u.userId}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                        if (access.has(OrgPermission.MANAGE_MEMBERS) && !SuperAdminConfig.isSuperAdmin(u.userId)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                TextButton(onClick = { vm.updateUserStatus(u.userId, "ACTIVE", "APPROVED") }) { Text("Approve/Activate") }
+                                                TextButton(onClick = { vm.updateUserStatus(u.userId, "SUSPENDED", u.approvalStatus) }) { Text("Suspend") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        2 -> {
+                            item {
+                                var orgName by remember(orgInfo) { mutableStateOf(orgInfo?.organizationName ?: "Om Shiva") }
+                                var phone by remember(orgInfo) { mutableStateOf(orgInfo?.emergencyPhone ?: "") }
+                                var email by remember(orgInfo) { mutableStateOf(orgInfo?.emergencyEmail ?: "") }
+                                var addr by remember(orgInfo) { mutableStateOf(orgInfo?.officeAddress ?: "") }
+                                var repo by remember(orgInfo) { mutableStateOf(orgInfo?.githubRepo ?: "") }
+
+                                OmCard {
+                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Organization & Emergency Settings", style = MaterialTheme.typography.titleMedium)
+                                        OutlinedTextField(orgName, { orgName = it }, label = { Text("Organization Name") }, singleLine = true)
+                                        OutlinedTextField(phone, { phone = it }, label = { Text("Emergency Phone") }, singleLine = true)
+                                        OutlinedTextField(email, { email = it }, label = { Text("Emergency Email") }, singleLine = true)
+                                        OutlinedTextField(addr, { addr = it }, label = { Text("Office / Temple Address") })
+                                        OutlinedTextField(repo, { repo = it }, label = { Text("GitHub Repo (owner/repo)") }, singleLine = true)
+                                        Button(
+                                            enabled = access.has(OrgPermission.MANAGE_SETTINGS),
+                                            onClick = { vm.saveOrgSettings(orgName, phone, email, addr, repo) }
+                                        ) { Text(strings.save) }
+                                    }
+                                }
+                            }
+                        }
+                        3 -> {
+                            if (logs.isEmpty()) {
+                                item { EmptyStateView(strings.noDataYet) }
+                            } else {
+                                items(logs, key = { it.id }) { log ->
+                                    OmCard {
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Text("${log.action} • ${log.targetCollection}", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent)
+                                            Text("Actor: ${log.actorName} (${log.actorUid.take(8)})", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                            Text(log.details, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        4 -> {
+                            item {
+                                Button(
+                                    enabled = access.has(OrgPermission.MANAGE_BACKUPS),
+                                    onClick = { vm.createBackupSnapshot() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Backup, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Export Verified JSON Backup")
+                                }
+                                if (lastBackupFile != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { ImageEncodingUtils.shareJsonFile(context, lastBackupFile!!) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Share / Save JSON (${lastBackupFile!!.name})")
+                                    }
+                                }
+                            }
+                            if (backups.isEmpty()) {
+                                item { EmptyStateView("No completed backups yet.") }
+                            } else {
+                                items(backups, key = { it.id }) { bkp ->
+                                    OmCard {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(bkp.backupType, style = MaterialTheme.typography.titleSmall)
+                                                StatusPill(bkp.status, "COMPLETED")
+                                            }
+                                            Text("Records: ${bkp.recordCount} • Path: ${bkp.storagePath}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAssignAdminDialog) {
+        var uid by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }
+        var role by remember { mutableStateOf(OrgRole.TREASURER) }
+        val perms = remember { mutableStateListOf<String>().apply { addAll(OrgRole.defaultPermissionsFor(OrgRole.TREASURER)) } }
+
+        AlertDialog(
+            onDismissRequest = { showAssignAdminDialog = false },
+            title = { Text("Assign Admin Role") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(uid, { uid = it }, label = { Text("User Firebase UID *") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, label = { Text("Display Name *") }, singleLine = true)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OrgRole.entries.filter { it != OrgRole.SUPER_ADMIN && it != OrgRole.GENERAL_MEMBER }) { r ->
+                            FilterChip(
+                                selected = role == r,
+                                onClick = {
+                                    role = r
+                                    perms.clear()
+                                    perms.addAll(OrgRole.defaultPermissionsFor(r))
+                                },
+                                label = { Text(r.titleEn) }
+                            )
+                        }
+                    }
+                    Text("Permissions", style = MaterialTheme.typography.labelSmall)
+                    OrgPermission.entries.forEach { p ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = perms.contains(p.code),
+                                onCheckedChange = { checked ->
+                                    if (checked) perms.add(p.code) else perms.remove(p.code)
+                                }
+                            )
+                            Text(p.labelEn, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(enabled = uid.isNotBlank() && name.isNotBlank(), onClick = {
+                    vm.assignAdminRole(uid.trim(), name.trim(), role, perms.toList(), true)
+                    showAssignAdminDialog = false
+                }) { Text(strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { showAssignAdminDialog = false }) { Text(strings.cancel) } }
+        )
+    }
+}
+
+@Composable
+fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val access by vm.accessContext.collectAsState()
+    val versions by vm.appVersions.collectAsState()
+    val orgInfo by vm.orgInfo.collectAsState()
+    val ghRelease by vm.githubRelease.collectAsState()
+
+    var showPublishDialog by remember { mutableStateOf(false) }
+    val latest = versions.maxByOrNull { it.versionCode }
+    val canManageVersions = access.has(OrgPermission.MANAGE_VERSIONS)
+
+    Scaffold(
+        containerColor = IvoryBackground,
+        topBar = { OmTopBar(title = strings.appUpdatesTitle, onBack = onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                OmCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Installed Version: v${vm.currentVersionName} (Code ${vm.currentVersionCode})", style = MaterialTheme.typography.titleMedium)
+                        if (latest != null && latest.versionCode > vm.currentVersionCode) {
+                            StatusPill(if (latest.mandatory) strings.mandatoryUpdate else strings.updateAvailable, "EMERGENCY")
+                            Text("Latest: v${latest.versionName} (${latest.releaseDate})", fontWeight = FontWeight.Bold)
+                            Text(latest.changelog, style = MaterialTheme.typography.bodyMedium)
+                            if (latest.apkDownloadUrl.startsWith("https://")) {
+                                Button(onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.apkDownloadUrl))) }
+                                }) {
+                                    Icon(Icons.Default.Download, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.downloadApk)
+                                }
+                            }
+                        } else {
+                            StatusPill(strings.upToDate, "ACTIVE")
+                        }
+                        if (!orgInfo?.githubRepo.isNullOrBlank()) {
+                            OutlinedButton(onClick = { vm.checkGitHubLatestRelease(orgInfo!!.githubRepo) }) {
+                                Text("Check GitHub Releases (${orgInfo!!.githubRepo})")
+                            }
+                        }
+                        if (ghRelease != null) {
+                            Text("GitHub Latest: ${ghRelease!!.tagName} — ${ghRelease!!.releaseName}", color = RoyalBlueAccent)
+                            if (ghRelease!!.apkDownloadUrl.startsWith("https://")) {
+                                TextButton(onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ghRelease!!.apkDownloadUrl))) }
+                                }) { Text("Download GitHub APK") }
+                            }
+                        }
+                        if (canManageVersions) {
+                            Button(onClick = { showPublishDialog = true }) {
+                                Text(if (ghRelease != null) "+ Publish Live Update from GitHub" else "+ Publish Live Update Link")
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text("Version History", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent) }
+            items(versions.sortedByDescending { it.versionCode }, key = { it.id }) { v ->
+                OmCard {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("v${v.versionName} (Code ${v.versionCode})", style = MaterialTheme.typography.titleSmall)
+                            StatusPill(if (v.mandatory) "MANDATORY" else "OPTIONAL", if (v.mandatory) "EMERGENCY" else "NEUTRAL")
+                        }
+                        Text("${v.releaseDate} • Min Supported: ${v.minSupportedVersionCode}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(v.changelog, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPublishDialog) {
+        val suggestedVerName = ghRelease?.tagName?.removePrefix("v")?.removePrefix("V")?.ifBlank { null } ?: "1.0.1"
+        val nextCode = ((latest?.versionCode ?: vm.currentVersionCode) + 1L).toString()
+        var verName by remember(showPublishDialog) { mutableStateOf(suggestedVerName) }
+        var verCode by remember(showPublishDialog) { mutableStateOf(nextCode) }
+        var minCode by remember(showPublishDialog) { mutableStateOf("1") }
+        var mandatory by remember(showPublishDialog) { mutableStateOf(false) }
+        var date by remember(showPublishDialog) { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())) }
+        var desc by remember(showPublishDialog) { mutableStateOf(ghRelease?.releaseName?.ifBlank { "New Om Shiva update" } ?: "New Om Shiva update") }
+        var changelog by remember(showPublishDialog) { mutableStateOf(ghRelease?.releaseNotes?.ifBlank { "Bug fixes and improvements" } ?: "Bug fixes and improvements") }
+        var apkUrl by remember(showPublishDialog) { mutableStateOf(ghRelease?.apkDownloadUrl ?: "") }
+
+        AlertDialog(
+            onDismissRequest = { showPublishDialog = false },
+            title = { Text("Publish App Version") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(verName, { verName = it }, label = { Text("Version Name *") }, singleLine = true)
+                    OutlinedTextField(verCode, { verCode = it }, label = { Text("Version Code *") }, singleLine = true)
+                    OutlinedTextField(minCode, { minCode = it }, label = { Text("Min Supported Code *") }, singleLine = true)
+                    OutlinedTextField(date, { date = it }, label = { Text("Release Date *") }, singleLine = true)
+                    OutlinedTextField(desc, { desc = it }, label = { Text("Description *") })
+                    OutlinedTextField(changelog, { changelog = it }, label = { Text("Changelog *") })
+                    OutlinedTextField(apkUrl, { apkUrl = it }, label = { Text("Verified GitHub APK URL (https://...)") })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = mandatory, onCheckedChange = { mandatory = it })
+                        Text("Mandatory Update")
+                    }
+                }
+            },
+            confirmButton = {
+                val vc = verCode.toLongOrNull() ?: 0L
+                val mc = minCode.toLongOrNull() ?: 1L
+                Button(enabled = vc > 0 && apkUrl.startsWith("https://"), onClick = {
+                    vm.publishAppVersion(verName, vc, mc, mandatory, date, desc, changelog, apkUrl)
+                    showPublishDialog = false
+                }) { Text(strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { showPublishDialog = false }) { Text(strings.cancel) } }
+        )
+    }
+}

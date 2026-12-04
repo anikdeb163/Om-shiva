@@ -1,0 +1,481 @@
+package com.example.ui.navigation
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.R
+import com.example.data.CommunityAndOpsRepository
+import com.example.data.CoreOrgRepository
+import com.example.data.FinanceAndEventsRepository
+import com.example.data.PreferencesManager
+import com.example.localization.AppLang
+import com.example.localization.LocalAppStrings
+import com.example.localization.stringsFor
+import com.example.ui.auth.AuthScreen
+import com.example.ui.screens.AdminControlPanelScreen
+import com.example.ui.screens.AppUpdatesScreen
+import com.example.ui.screens.BirthdaysAndSpecialDaysScreen
+import com.example.ui.screens.BloodDonorsScreen
+import com.example.ui.screens.CommitteesScreen
+import com.example.ui.screens.ComplaintsAndSuggestionsScreen
+import com.example.ui.screens.DigitalCardScreen
+import com.example.ui.screens.EventsAndMeetingsScreen
+import com.example.ui.screens.FinanceAndDonationsScreen
+import com.example.ui.screens.GalleryScreen
+import com.example.ui.screens.HomeDashboardScreen
+import com.example.ui.screens.MembersScreen
+import com.example.ui.screens.MoreServicesHubScreen
+import com.example.ui.screens.NoticesAndNotificationsScreen
+import com.example.ui.screens.PollsScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.WelfareScreen
+import com.example.ui.theme.CardWhite
+import com.example.ui.theme.IvoryBackground
+import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.WarningAmberBg
+import com.example.viewmodel.OmShivaViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+
+object Routes {
+    const val HOME = "home"
+    const val MEMBERS = "members"
+    const val EVENTS = "events"
+    const val FINANCE = "finance"
+    const val MORE = "more"
+
+    const val DIGITAL_CARD = "digital_card"
+    const val DONATIONS = "donations"
+    const val BLOOD_DONORS = "blood_donors"
+    const val COMMITTEES = "committees"
+    const val NOTICES = "notices"
+    const val NOTIFICATIONS = "notifications"
+    const val MEETINGS = "meetings"
+    const val GALLERY = "gallery"
+    const val WELFARE = "welfare"
+    const val BIRTHDAYS = "birthdays"
+    const val POLLS = "polls"
+    const val COMPLAINTS = "complaints"
+    const val PROFILE = "profile"
+    const val ADMIN_PANEL = "admin_panel"
+    const val APP_UPDATES = "app_updates"
+}
+
+private data class BottomNavTab(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val tag: String
+)
+
+private fun authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
+    val auth = Firebase.auth
+    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        trySend(firebaseAuth.currentUser)
+    }
+    auth.addAuthStateListener(listener)
+    trySend(auth.currentUser)
+    awaitClose { auth.removeAuthStateListener(listener) }
+}
+
+private fun provideConfiguredFirestore(context: Context): FirebaseFirestore {
+    val dbId = context.getString(R.string.firestore_database_id)
+    val db = FirebaseFirestore.getInstance(dbId)
+    try {
+        val settings = FirebaseFirestoreSettings.Builder()
+            .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+            .build()
+        db.firestoreSettings = settings
+    } catch (_: IllegalStateException) {
+        // Already configured after first operation
+    }
+    return db
+}
+
+@Composable
+fun OmShivaAppRoot() {
+    val context = LocalContext.current
+    val app = context.applicationContext as Application
+    val prefs = remember(app) { PreferencesManager(app) }
+    val selectedLang by prefs.languageFlow.collectAsState(initial = AppLang.BN)
+    val scope = rememberCoroutineScope()
+    val currentUser by remember { authStateFlow() }.collectAsState(initial = Firebase.auth.currentUser)
+
+    val isOffline = rememberIsOffline(context)
+
+    CompositionLocalProvider(LocalAppStrings provides stringsFor(selectedLang)) {
+        val user = currentUser
+        if (user == null) {
+            AuthScreen(
+                selectedLanguage = selectedLang,
+                onLanguageChange = { newLang -> scope.launch { prefs.setLanguage(newLang) } },
+                onAuthSuccess = {}
+            )
+        } else {
+            key(user.uid) {
+                val vm: OmShivaViewModel = viewModel(
+                    key = user.uid,
+                    factory = viewModelFactory {
+                        initializer {
+                            val db = provideConfiguredFirestore(app)
+                            val coreRepo = CoreOrgRepository(db)
+                            val financeRepo = FinanceAndEventsRepository(db, coreRepo)
+                            val communityRepo = CommunityAndOpsRepository(db, app, coreRepo)
+                            OmShivaViewModel(
+                                coreRepo = coreRepo,
+                                financeRepo = financeRepo,
+                                communityRepo = communityRepo,
+                                prefs = prefs,
+                                currentUserId = user.uid
+                            )
+                        }
+                    }
+                )
+                OmShivaAuthenticatedShell(vm = vm, isOffline = isOffline)
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberIsOffline(context: Context): Boolean {
+    var offline by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun checkNow(): Boolean {
+            val active = cm.activeNetwork ?: return true
+            val caps = cm.getNetworkCapabilities(active) ?: return true
+            return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+        offline = checkNow()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                offline = false
+            }
+
+            override fun onLost(network: Network) {
+                offline = checkNow()
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm.unregisterNetworkCallback(callback) } }
+    }
+    return offline
+}
+
+@Composable
+private fun OmShivaAuthenticatedShell(
+    vm: OmShivaViewModel,
+    isOffline: Boolean
+) {
+    val strings = LocalAppStrings.current
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val actionMessage by vm.actionMessage.collectAsState()
+    val appVersions by vm.appVersions.collectAsState()
+    var dismissedVersionCode by remember { mutableStateOf(0L) }
+
+    val latestVersion = appVersions.maxByOrNull { it.versionCode }
+    val updatePending = latestVersion != null &&
+        latestVersion.versionCode > vm.currentVersionCode &&
+        latestVersion.apkDownloadUrl.startsWith("https://")
+    val isMandatoryUpdate = latestVersion != null &&
+        (latestVersion.mandatory || vm.currentVersionCode < latestVersion.minSupportedVersionCode)
+    val showUpdateDialog = updatePending && (isMandatoryUpdate || dismissedVersionCode != latestVersion!!.versionCode)
+
+    LaunchedEffect(actionMessage) {
+        val msg = actionMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            vm.clearMessage()
+        }
+    }
+
+    val topLevelTabs = listOf(
+        BottomNavTab(Routes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+        BottomNavTab(Routes.MEMBERS, strings.navMembers, Icons.Filled.Groups, Icons.Outlined.Groups, "nav_members"),
+        BottomNavTab(Routes.EVENTS, strings.navEvents, Icons.Filled.Event, Icons.Outlined.Event, "nav_events"),
+        BottomNavTab(Routes.FINANCE, strings.navFinance, Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance, "nav_finance"),
+        BottomNavTab(Routes.MORE, strings.navMore, Icons.Filled.Apps, Icons.Outlined.Apps, "nav_more")
+    )
+
+    val topLevelRoutes = topLevelTabs.map { it.route }.toSet()
+    val showTopLevelChrome = currentRoute in topLevelRoutes
+
+    val navigateTo: (String) -> Unit = { route ->
+        if (route in topLevelRoutes) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        } else {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(IvoryBackground)
+    ) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            containerColor = IvoryBackground,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (showTopLevelChrome && !useRail) {
+                    NavigationBar(
+                        containerColor = CardWhite,
+                        windowInsets = WindowInsets.navigationBars
+                    ) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTo(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label, maxLines = 1) },
+                                modifier = Modifier.testTag(tab.tag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (showTopLevelChrome && useRail) {
+                    NavigationRail(
+                        containerColor = CardWhite,
+                        modifier = Modifier.statusBarsPadding()
+                    ) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTo(tab.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label, maxLines = 1) },
+                                modifier = Modifier.testTag(tab.tag)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (isOffline) {
+                        Surface(
+                            color = WarningAmberBg,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = strings.offlineNotice,
+                                color = WarningAmber,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = Routes.HOME,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) {
+                        composable(Routes.HOME) {
+                            HomeDashboardScreen(vm = vm, onNavigate = navigateTo)
+                        }
+                        composable(Routes.MEMBERS) {
+                            MembersScreen(vm = vm, onNavigate = navigateTo)
+                        }
+                        composable(Routes.EVENTS) {
+                            EventsAndMeetingsScreen(vm = vm, initialTab = 0)
+                        }
+                        composable(Routes.MEETINGS) {
+                            EventsAndMeetingsScreen(vm = vm, initialTab = 1)
+                        }
+                        composable(Routes.FINANCE) {
+                            FinanceAndDonationsScreen(vm = vm, initialTab = 0)
+                        }
+                        composable(Routes.DONATIONS) {
+                            FinanceAndDonationsScreen(vm = vm, initialTab = 2)
+                        }
+                        composable(Routes.MORE) {
+                            MoreServicesHubScreen(vm = vm, onNavigate = navigateTo)
+                        }
+                        composable(Routes.DIGITAL_CARD) {
+                            DigitalCardScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.COMMITTEES) {
+                            CommitteesScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.NOTICES) {
+                            NoticesAndNotificationsScreen(vm = vm, initialTab = 0, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.NOTIFICATIONS) {
+                            NoticesAndNotificationsScreen(vm = vm, initialTab = 1, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.GALLERY) {
+                            GalleryScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.WELFARE) {
+                            WelfareScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.BLOOD_DONORS) {
+                            BloodDonorsScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.BIRTHDAYS) {
+                            BirthdaysAndSpecialDaysScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.POLLS) {
+                            PollsScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.COMPLAINTS) {
+                            ComplaintsAndSuggestionsScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.PROFILE) {
+                            ProfileScreen(vm = vm, onNavigate = navigateTo, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.ADMIN_PANEL) {
+                            AdminControlPanelScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(Routes.APP_UPDATES) {
+                            AppUpdatesScreen(vm = vm, onBack = { navController.popBackStack() })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showUpdateDialog && latestVersion != null) {
+        val ctx = LocalContext.current
+        AlertDialog(
+            onDismissRequest = {
+                if (!isMandatoryUpdate) {
+                    dismissedVersionCode = latestVersion.versionCode
+                }
+            },
+            title = {
+                Text(if (isMandatoryUpdate) strings.mandatoryUpdate else strings.updateAvailable)
+            },
+            text = {
+                Column {
+                    Text("Version ${latestVersion.versionName} (${latestVersion.releaseDate})")
+                    if (latestVersion.changelog.isNotBlank()) {
+                        Text(latestVersion.changelog, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestVersion.apkDownloadUrl)))
+                    }
+                }) {
+                    Text(strings.downloadApk)
+                }
+            },
+            dismissButton = if (!isMandatoryUpdate) {
+                {
+                    TextButton(onClick = { dismissedVersionCode = latestVersion.versionCode }) {
+                        Text(strings.cancel)
+                    }
+                }
+            } else null
+        )
+    }
+}

@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "72545278758",
+    "firebase_url": "https://om-shiba-default-rtdb.firebaseio.com",
+    "project_id": "om-shiba",
+    "storage_bucket": "om-shiba.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:72545278758:android:10d1ede065d443ddf6ffe7",
+        "android_client_info": {
+          "package_name": "com.Om.shiva"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "72545278758-3hk7mnbtqeeuva812l0dqsjk757b7t4o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQSnELsISF46MYR92UsfPrkYH_fxL7tWE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "72545278758-3hk7mnbtqeeuva812l0dqsjk757b7t4o.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

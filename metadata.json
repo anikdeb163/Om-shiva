@@ -1,0 +1,6 @@
+{
+  "name": "Om Shiva",
+  "description": "Hindu religious and social organization management app with Bengali and English support, member directory, digital ID cards, finances, donations, events, meetings, notices, welfare, and role-based administration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

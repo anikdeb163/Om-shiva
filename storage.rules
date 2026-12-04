@@ -1,0 +1,158 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // =========================================================================
+    // GLOBAL DEFAULT DENY
+    // =========================================================================
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // SUPER ADMIN & ROLE-BASED ACCESS CONTROL HELPERS
+    // =========================================================================
+
+    function superAdminUid() {
+      return 'KGLvr7nWonW3VS0cFDwktZBOF8C2';
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+             superAdminUid().size() > 0 &&
+             request.auth.uid == superAdminUid();
+    }
+
+    function isOwner(ownerUid) {
+      return isSignedIn() && request.auth.uid == ownerUid;
+    }
+
+    // Supports delegated administrators configured with Firebase Auth Custom Claims
+    // (for example { admin: true, role: 'TREASURER', permissions: ['MANAGE_FINANCE'] }).
+    function isTokenExecutiveAdmin() {
+      return isSignedIn() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        ('role' in request.auth.token &&
+         request.auth.token.role in ['SUPER_ADMIN', 'PRESIDENT', 'GENERAL_SECRETARY'])
+      );
+    }
+
+    function hasClaimPermission(perm) {
+      return isSignedIn() &&
+             'permissions' in request.auth.token &&
+             request.auth.token.permissions is list &&
+             perm in request.auth.token.permissions;
+    }
+
+    function isAuthorizedAdmin(perm) {
+      return isSuperAdmin() || isTokenExecutiveAdmin() || hasClaimPermission(perm);
+    }
+
+    // =========================================================================
+    // FILE & METADATA VALIDATION HELPERS
+    // =========================================================================
+
+    function isValidFileName(fileName) {
+      return fileName is string &&
+             fileName.size() >= 1 &&
+             fileName.size() <= 160;
+    }
+
+    function isImageUpload() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size < 10 * 1024 * 1024 &&
+             request.resource.contentType is string &&
+             request.resource.contentType.matches('image/.*');
+    }
+
+    function isDocumentOrImageUpload() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size < 15 * 1024 * 1024 &&
+             request.resource.contentType is string &&
+             (request.resource.contentType.matches('image/.*') ||
+              request.resource.contentType == 'application/pdf');
+    }
+
+    function isBackupUpload() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size < 50 * 1024 * 1024 &&
+             request.resource.contentType is string &&
+             (request.resource.contentType == 'application/json' ||
+              request.resource.contentType == 'application/octet-stream');
+    }
+
+    // =========================================================================
+    // FOLDER RULES
+    // =========================================================================
+
+    // Member profile & digital membership card photos
+    match /members/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isValidFileName(fileName) &&
+                              (isOwner(userId) || isAuthorizedAdmin('MANAGE_MEMBERS')) &&
+                              isImageUpload();
+      allow delete: if isOwner(userId) || isAuthorizedAdmin('MANAGE_MEMBERS');
+    }
+
+    // Organization photo gallery & religious event images
+    match /gallery/{uploaderUid}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isValidFileName(fileName) &&
+                              (isOwner(uploaderUid) ||
+                               isAuthorizedAdmin('MANAGE_GALLERY') ||
+                               isAuthorizedAdmin('MANAGE_EVENTS')) &&
+                              isImageUpload();
+      allow delete: if isOwner(uploaderUid) ||
+                      isAuthorizedAdmin('MANAGE_GALLERY') ||
+                      isAuthorizedAdmin('MANAGE_EVENTS');
+    }
+
+    // Dedicated event media folder
+    match /events/{uploaderUid}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isValidFileName(fileName) &&
+                              (isOwner(uploaderUid) || isAuthorizedAdmin('MANAGE_EVENTS')) &&
+                              isImageUpload();
+      allow delete: if isOwner(uploaderUid) || isAuthorizedAdmin('MANAGE_EVENTS');
+    }
+
+    // Private financial, expense, and donation receipts (PII / financial sensitivity)
+    match /receipts/{uploaderUid}/{fileName} {
+      allow read: if isOwner(uploaderUid) ||
+                    isAuthorizedAdmin('MANAGE_FINANCE') ||
+                    isAuthorizedAdmin('MANAGE_DONATIONS') ||
+                    isAuthorizedAdmin('APPROVE_TRANSACTIONS');
+      allow create, update: if isValidFileName(fileName) &&
+                              (isOwner(uploaderUid) ||
+                               isAuthorizedAdmin('MANAGE_FINANCE') ||
+                               isAuthorizedAdmin('MANAGE_DONATIONS')) &&
+                              isDocumentOrImageUpload();
+      allow delete: if isSuperAdmin() || isAuthorizedAdmin('MANAGE_FINANCE');
+    }
+
+    // Official notices & circular attachments (PDF / images)
+    match /notices/{uploaderUid}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isValidFileName(fileName) &&
+                              (isOwner(uploaderUid) || isAuthorizedAdmin('MANAGE_NOTICES')) &&
+                              isDocumentOrImageUpload();
+      allow delete: if isOwner(uploaderUid) || isAuthorizedAdmin('MANAGE_NOTICES');
+    }
+
+    // Verified JSON organization backups (Super Admin & Backup Admins only)
+    match /backups/{fileName} {
+      allow read: if isAuthorizedAdmin('MANAGE_BACKUPS');
+      allow create, update: if isValidFileName(fileName) &&
+                              isAuthorizedAdmin('MANAGE_BACKUPS') &&
+                              isBackupUpload();
+      allow delete: if isSuperAdmin();
+    }
+  }
+}

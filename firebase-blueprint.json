@@ -1,0 +1,582 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and app preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string" },
+        "accountStatus": { "type": "string" },
+        "approvalStatus": { "type": "string" },
+        "preferredLanguage": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "fcmToken": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "accountStatus", "approvalStatus", "preferredLanguage", "notificationsEnabled", "createdAt", "updatedAt"]
+    },
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "Full organizational member profile with digital membership card metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "membershipNumber": { "type": "string" },
+        "fullName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "motherName": { "type": "string" },
+        "dateOfBirth": { "type": "string" },
+        "gender": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "presentAddress": { "type": "string" },
+        "permanentAddress": { "type": "string" },
+        "occupation": { "type": "string" },
+        "joiningDate": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "status": { "type": "string" },
+        "approvalStatus": { "type": "string" },
+        "category": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "qrToken": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "membershipNumber", "fullName", "bloodGroup", "phone", "status", "approvalStatus", "category", "createdAt", "updatedAt"]
+    },
+    "Administrator": {
+      "title": "Administrator",
+      "description": "Role and granular permissions assigned by Super Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string" },
+        "permissions": { "type": "array" },
+        "active": { "type": "boolean" },
+        "assignedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "permissions", "active", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "RoleDefinition": {
+      "title": "RoleDefinition",
+      "description": "Organization role catalog and default permissions.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "defaultPermissions": { "type": "array" },
+        "rank": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "titleEn", "titleBn", "defaultPermissions", "rank", "updatedAt"]
+    },
+    "PermissionDefinition": {
+      "title": "PermissionDefinition",
+      "description": "Granular permission metadata.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "labelEn": { "type": "string" },
+        "labelBn": { "type": "string" },
+        "module": { "type": "string" }
+      },
+      "required": ["code", "labelEn", "labelBn", "module"]
+    },
+    "Committee": {
+      "title": "Committee",
+      "description": "Organizational committee.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "termDuration": { "type": "string" },
+        "appointmentDate": { "type": "string" },
+        "currentCommittee": { "type": "boolean" },
+        "description": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "termDuration", "appointmentDate", "currentCommittee", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CommitteeMember": {
+      "title": "CommitteeMember",
+      "description": "Member assignment inside a committee.",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberName": { "type": "string" },
+        "position": { "type": "string" },
+        "appointmentDate": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "memberId", "memberName", "position", "appointmentDate", "active", "createdAt"]
+    },
+    "FinanceIncome": {
+      "title": "FinanceIncome",
+      "description": "Organizational income record.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "fundId": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "description": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "memberName": { "type": "string" },
+        "receiptUrl": { "type": "string" },
+        "approvalStatus": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "amount", "fundId", "referenceNumber", "description", "approvalStatus", "recordedByUid", "dateMillis", "createdAt", "updatedAt"]
+    },
+    "FinanceExpense": {
+      "title": "FinanceExpense",
+      "description": "Organizational expense record.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "fundId": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "description": { "type": "string" },
+        "eventId": { "type": "string" },
+        "receiptUrl": { "type": "string" },
+        "approvalStatus": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "amount", "fundId", "referenceNumber", "description", "approvalStatus", "recordedByUid", "dateMillis", "createdAt", "updatedAt"]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "Donation and receipt record.",
+      "type": "object",
+      "properties": {
+        "donorUid": { "type": "string" },
+        "donorName": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "purpose": { "type": "string" },
+        "anonymous": { "type": "boolean" },
+        "receiptNumber": { "type": "string" },
+        "status": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["donorUid", "donorName", "amount", "category", "paymentMethod", "transactionId", "purpose", "anonymous", "receiptNumber", "status", "dateMillis", "createdAt", "updatedAt"]
+    },
+    "FundAccount": {
+      "title": "FundAccount",
+      "description": "Fund category balance derived from verified transactions.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "totalIncome": { "type": "number" },
+        "totalExpense": { "type": "number" },
+        "currentBalance": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "totalIncome", "totalExpense", "currentBalance", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Immutable unified financial transaction ledger entry.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string" },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "fundId": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "description": { "type": "string" },
+        "receiptUrl": { "type": "string" },
+        "approvalStatus": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "approvedByUid": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "category", "amount", "fundId", "referenceNumber", "description", "approvalStatus", "createdByUid", "dateMillis", "createdAt", "updatedAt"]
+    },
+    "ReceiptRecord": {
+      "title": "ReceiptRecord",
+      "description": "Issued financial/donation receipt.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "payerName": { "type": "string" },
+        "amount": { "type": "number" },
+        "purpose": { "type": "string" },
+        "issuedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptNumber", "ownerUid", "payerName", "amount", "purpose", "issuedByUid", "createdAt"]
+    },
+    "ReligiousEvent": {
+      "title": "ReligiousEvent",
+      "description": "Puja or religious event.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "pujaType": { "type": "string" },
+        "eventDateMillis": { "type": "integer" },
+        "location": { "type": "string" },
+        "description": { "type": "string" },
+        "organizer": { "type": "string" },
+        "budget": { "type": "number" },
+        "totalIncome": { "type": "number" },
+        "totalExpense": { "type": "number" },
+        "photoUrl": { "type": "string" },
+        "announcement": { "type": "string" },
+        "participantCount": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "pujaType", "eventDateMillis", "location", "description", "organizer", "budget", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "EventBudget": {
+      "title": "EventBudget",
+      "description": "Line item budget/income/expense for an event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "entryType": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "recordedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "entryType", "title", "amount", "recordedByUid", "createdAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled organizational meeting.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "dateTimeMillis": { "type": "integer" },
+        "location": { "type": "string" },
+        "agenda": { "type": "string" },
+        "status": { "type": "string" },
+        "organizerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "dateTimeMillis", "location", "agenda", "status", "organizerUid", "createdAt", "updatedAt"]
+    },
+    "MeetingMinute": {
+      "title": "MeetingMinute",
+      "description": "Minutes, attendance, decisions, and assigned tasks for a meeting.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string" },
+        "attendees": { "type": "array" },
+        "minutesText": { "type": "string" },
+        "decisions": { "type": "string" },
+        "responsibilities": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["meetingId", "attendees", "minutesText", "decisions", "responsibilities", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Published organizational notice or announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "important": { "type": "boolean" },
+        "attachmentUrl": { "type": "string" },
+        "expiryDateMillis": { "type": "integer" },
+        "publishedByUid": { "type": "string" },
+        "publishedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "important", "publishedByUid", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Targeted or broadcast notification record.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "targetRole": { "type": "string" },
+        "readByUids": { "type": "array" },
+        "sentByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "targetType", "readByUids", "sentByUid", "createdAt"]
+    },
+    "GalleryAlbum": {
+      "title": "GalleryAlbum",
+      "description": "Media album for events and activities.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "coverUrl": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "description", "createdByUid", "createdAt"]
+    },
+    "GalleryMedia": {
+      "title": "GalleryMedia",
+      "description": "Photo or video link inside an album.",
+      "type": "object",
+      "properties": {
+        "albumId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["albumId", "title", "category", "mediaType", "mediaUrl", "uploadedByUid", "createdAt"]
+    },
+    "WelfareApplication": {
+      "title": "WelfareApplication",
+      "description": "Social welfare and assistance request.",
+      "type": "object",
+      "properties": {
+        "applicantUid": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "beneficiaryName": { "type": "string" },
+        "assistanceType": { "type": "string" },
+        "requestedAmount": { "type": "number" },
+        "approvedAmount": { "type": "number" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "adminNotes": { "type": "string" },
+        "reviewedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantUid", "applicantName", "beneficiaryName", "assistanceType", "requestedAmount", "description", "status", "createdAt", "updatedAt"]
+    },
+    "BloodDonor": {
+      "title": "BloodDonor",
+      "description": "Privacy-controlled blood donor record.",
+      "type": "object",
+      "properties": {
+        "donorUid": { "type": "string" },
+        "donorName": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "phone": { "type": "string" },
+        "location": { "type": "string" },
+        "available": { "type": "boolean" },
+        "lastDonationDate": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["donorUid", "donorName", "bloodGroup", "phone", "location", "available", "createdAt", "updatedAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Member poll.",
+      "type": "object",
+      "properties": {
+        "question": { "type": "string" },
+        "options": { "type": "array" },
+        "optionCounts": { "type": "array" },
+        "deadlineMillis": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "options", "optionCounts", "deadlineMillis", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PollVote": {
+      "title": "PollVote",
+      "description": "Unique member vote keyed by pollId_voterUid.",
+      "type": "object",
+      "properties": {
+        "pollId": { "type": "string" },
+        "voterUid": { "type": "string" },
+        "selectedOptionIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pollId", "voterUid", "selectedOptionIndex", "createdAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Member complaint with private resolution tracking.",
+      "type": "object",
+      "properties": {
+        "submittedByUid": { "type": "string" },
+        "submittedByName": { "type": "string" },
+        "anonymous": { "type": "boolean" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "adminResponse": { "type": "string" },
+        "resolvedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submittedByUid", "anonymous", "category", "subject", "description", "status", "createdAt", "updatedAt"]
+    },
+    "Suggestion": {
+      "title": "Suggestion",
+      "description": "Member suggestion with resolution tracking.",
+      "type": "object",
+      "properties": {
+        "submittedByUid": { "type": "string" },
+        "submittedByName": { "type": "string" },
+        "anonymous": { "type": "boolean" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "adminResponse": { "type": "string" },
+        "resolvedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submittedByUid", "anonymous", "category", "subject", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable admin and organization audit log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "action", "targetCollection", "targetId", "details", "createdAt"]
+    },
+    "AppConfigDoc": {
+      "title": "AppConfigDoc",
+      "description": "Organization configuration and aggregated dashboard stats.",
+      "type": "object",
+      "properties": {
+        "configType": { "type": "string" },
+        "organizationName": { "type": "string" },
+        "emergencyPhone": { "type": "string" },
+        "emergencyEmail": { "type": "string" },
+        "officeAddress": { "type": "string" },
+        "githubRepo": { "type": "string" },
+        "totalMembers": { "type": "integer" },
+        "activeMembers": { "type": "integer" },
+        "totalDonations": { "type": "number" },
+        "totalIncome": { "type": "number" },
+        "totalExpenses": { "type": "number" },
+        "availableFunds": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configType", "updatedAt"]
+    },
+    "AppVersion": {
+      "title": "AppVersion",
+      "description": "Published APK release and version enforcement record.",
+      "type": "object",
+      "properties": {
+        "versionName": { "type": "string" },
+        "versionCode": { "type": "integer" },
+        "minSupportedVersionCode": { "type": "integer" },
+        "mandatory": { "type": "boolean" },
+        "releaseDate": { "type": "string" },
+        "description": { "type": "string" },
+        "changelog": { "type": "string" },
+        "apkDownloadUrl": { "type": "string" },
+        "publishedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionName", "versionCode", "minSupportedVersionCode", "mandatory", "releaseDate", "description", "changelog", "apkDownloadUrl", "publishedByUid", "createdAt"]
+    },
+    "BackupRecord": {
+      "title": "BackupRecord",
+      "description": "Verified backup export manifest record.",
+      "type": "object",
+      "properties": {
+        "backupType": { "type": "string" },
+        "status": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "recordCount": { "type": "integer" },
+        "createdByUid": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["backupType", "status", "storagePath", "recordCount", "createdByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User accounts" },
+    "/members/{memberId}": { "schema": { "$ref": "#/entities/MemberProfile" }, "description": "Member profiles" },
+    "/administrators/{adminUid}": { "schema": { "$ref": "#/entities/Administrator" }, "description": "Admin role assignments" },
+    "/roles/{roleId}": { "schema": { "$ref": "#/entities/RoleDefinition" }, "description": "Role catalog" },
+    "/permissions/{permissionId}": { "schema": { "$ref": "#/entities/PermissionDefinition" }, "description": "Permission catalog" },
+    "/committees/{committeeId}": { "schema": { "$ref": "#/entities/Committee" }, "description": "Committees" },
+    "/committee_members/{cmId}": { "schema": { "$ref": "#/entities/CommitteeMember" }, "description": "Committee members" },
+    "/income/{incomeId}": { "schema": { "$ref": "#/entities/FinanceIncome" }, "description": "Income records" },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/FinanceExpense" }, "description": "Expense records" },
+    "/donations/{donationId}": { "schema": { "$ref": "#/entities/DonationRecord" }, "description": "Donations" },
+    "/funds/{fundId}": { "schema": { "$ref": "#/entities/FundAccount" }, "description": "Fund accounts" },
+    "/transactions/{transactionId}": { "schema": { "$ref": "#/entities/LedgerTransaction" }, "description": "Immutable ledger" },
+    "/receipts/{receiptId}": { "schema": { "$ref": "#/entities/ReceiptRecord" }, "description": "Receipts" },
+    "/events/{eventId}": { "schema": { "$ref": "#/entities/ReligiousEvent" }, "description": "Religious events and pujas" },
+    "/event_budgets/{budgetId}": { "schema": { "$ref": "#/entities/EventBudget" }, "description": "Event budgets" },
+    "/meetings/{meetingId}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Meetings" },
+    "/meeting_minutes/{minuteId}": { "schema": { "$ref": "#/entities/MeetingMinute" }, "description": "Meeting minutes" },
+    "/notices/{noticeId}": { "schema": { "$ref": "#/entities/Notice" }, "description": "Notices" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "Notifications" },
+    "/albums/{albumId}": { "schema": { "$ref": "#/entities/GalleryAlbum" }, "description": "Gallery albums" },
+    "/gallery/{mediaId}": { "schema": { "$ref": "#/entities/GalleryMedia" }, "description": "Gallery media" },
+    "/welfare_applications/{appId}": { "schema": { "$ref": "#/entities/WelfareApplication" }, "description": "Welfare applications" },
+    "/blood_donors/{donorId}": { "schema": { "$ref": "#/entities/BloodDonor" }, "description": "Blood donors" },
+    "/polls/{pollId}": { "schema": { "$ref": "#/entities/Poll" }, "description": "Polls" },
+    "/poll_votes/{voteId}": { "schema": { "$ref": "#/entities/PollVote" }, "description": "Poll votes" },
+    "/complaints/{complaintId}": { "schema": { "$ref": "#/entities/Complaint" }, "description": "Complaints" },
+    "/suggestions/{suggestionId}": { "schema": { "$ref": "#/entities/Suggestion" }, "description": "Suggestions" },
+    "/activity_logs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" }, "description": "Activity logs" },
+    "/app_config/{configId}": { "schema": { "$ref": "#/entities/AppConfigDoc" }, "description": "App configuration and dashboard stats" },
+    "/app_versions/{versionId}": { "schema": { "$ref": "#/entities/AppVersion" }, "description": "App version releases" },
+    "/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Backup records" }
+  }
+}
