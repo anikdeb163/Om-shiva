@@ -39,17 +39,39 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Restore registered debug keystore for Firebase Google Sign-In
+      - name: Restore Firebase google-services.json if scrubbed during push
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -f public/assets/aistudio/google-services_1ba00bbd.json ]; then
+              cp public/assets/aistudio/google-services_1ba00bbd.json app/google-services.json
+            elif [ -f public/assets/aistudio/google-services__3__1f81a300.json ]; then
+              cp public/assets/aistudio/google-services__3__1f81a300.json app/google-services.json
+            fi
+          fi
+          ls -la app/google-services.json || true
+
+      - name: Cache signing keystore across releases
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: om-shiva-signing-keystore-v1
+
+      - name: Restore or create signing keystore & record fingerprints
+        id: keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+          SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//')
+          SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//')
+          echo "sha1=$SHA1" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Build Om Shiva APK
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          gradle :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx3g
 
       - name: Copy APK with stable download filename
         run: |
@@ -63,8 +85,13 @@ jobs:
           name: Om Shiva ${{ inputs.version_tag || github.ref_name }}
           body: |
             Official Om Shiva Android APK build.
+
             Direct live download link:
             https://github.com/${{ github.repository }}/releases/latest/download/OmShiva.apk
+
+            APK Signing Fingerprints (for Firebase om-shiba Google Sign-In if needed):
+            SHA-1: ${{ steps.keystore.outputs.sha1 }}
+            SHA-256: ${{ steps.keystore.outputs.sha256 }}
           files: dist/OmShiva.apk
           fail_on_unmatched_files: true
           make_latest: true
