@@ -26,7 +26,18 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Restore registered debug keystore for Firebase Google Sign-In
         run: |
@@ -36,8 +47,7 @@ jobs:
 
       - name: Build Om Shiva APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          gradle :app:assembleDebug --no-daemon --stacktrace
 
       - name: Copy APK with stable download filename
         run: |
@@ -47,8 +57,8 @@ jobs:
       - name: Publish GitHub Release with Live APK Link
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.version_tag || github.ref_name }}
-          name: Om Shiva ${{ github.event.inputs.version_tag || github.ref_name }}
+          tag_name: ${{ inputs.version_tag || github.ref_name }}
+          name: Om Shiva ${{ inputs.version_tag || github.ref_name }}
           body: |
             Official Om Shiva Android APK build.
             Direct live download link:
