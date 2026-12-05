@@ -56,6 +56,19 @@ service cloud.firestore {
       return isSuperAdmin() || (isActiveAdmin() && perm in adminDocData().permissions);
     }
 
+    function hasAnyPermission(perms) {
+      return isSuperAdmin() || (isActiveAdmin() && adminDocData().permissions.hasAny(perms));
+    }
+
+    function isApprovedUser() {
+      return isSuperAdmin() ||
+        isActiveAdmin() ||
+        (isSignedIn() &&
+         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus == 'APPROVED' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'ACTIVE');
+    }
+
     function isOptStr(data, key, maxLen) {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
@@ -84,9 +97,12 @@ service cloud.firestore {
              data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
              data.preferredLanguage in ['bn', 'en'] &&
              data.notificationsEnabled is bool &&
+             isOptBool(data, 'registrationCompleted') &&
+             isOptStr(data, 'rejectionReason', 600) &&
+             (!('authProviders' in data) || (data.authProviders is list && data.authProviders.size() <= 10)) &&
              isOptStr(data, 'email', 160) &&
              isOptStr(data, 'phone', 30) &&
-             isOptStr(data, 'photoUrl', 1000) &&
+             isOptStr(data, 'photoUrl', 350000) &&
              isOptStr(data, 'fcmToken', 500) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -111,8 +127,35 @@ service cloud.firestore {
              isOptStr(data, 'occupation', 100) &&
              isOptStr(data, 'joiningDate', 30) &&
              isOptStr(data, 'photoUrl', 350000) &&
+             (!('documentType' in data) || data.documentType in ['', 'NID', 'BIRTH_CERT', 'PASSPORT']) &&
+             isOptStr(data, 'documentNumber', 80) &&
+             isOptStr(data, 'documentImageUrl', 350000) &&
+             isOptStr(data, 'rejectionReason', 600) &&
              isOptStr(data, 'emergencyContact', 120) &&
              isOptStr(data, 'qrToken', 200) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicMemberProfile(data) {
+      return data.keys().hasAll([
+               'userId', 'membershipNumber', 'fullName', 'bloodGroup',
+               'status', 'approvalStatus', 'category', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'membershipNumber', 'fullName', 'bloodGroup',
+               'photoUrl', 'category', 'status', 'approvalStatus',
+               'joiningDate', 'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.membershipNumber is string && data.membershipNumber.size() >= 1 && data.membershipNumber.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+             data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'UNKNOWN'] &&
+             data.status in ['ACTIVE', 'INACTIVE', 'SUSPENDED'] &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.category in ['LIFETIME', 'GENERAL', 'PATRON', 'YOUTH', 'FOUNDER'] &&
+             isOptStr(data, 'photoUrl', 350000) &&
+             isOptStr(data, 'joiningDate', 30) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -120,7 +163,7 @@ service cloud.firestore {
     function isValidAdministrator(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-             data.role in ['SUPER_ADMIN', 'PRESIDENT', 'GENERAL_SECRETARY', 'TREASURER', 'VICE_PRESIDENT', 'ASSISTANT_SECRETARY', 'COMMITTEE_MEMBER', 'SERVICE_COORDINATOR', 'GENERAL_MEMBER'] &&
+             data.role in ['PRESIDENT', 'GENERAL_SECRETARY', 'TREASURER', 'VICE_PRESIDENT', 'ASSISTANT_SECRETARY', 'COMMITTEE_MEMBER', 'SERVICE_COORDINATOR'] &&
              data.permissions is list && data.permissions.size() <= 30 &&
              (data.permissions.size() == 0 || data.permissions[0] is string) &&
              data.active is bool &&
@@ -325,20 +368,24 @@ service cloud.firestore {
     function isValidMonthlyChanda(data) {
       return data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
              data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 &&
-             isOptStr(data, 'memberNumber', 50) &&
              data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
-             isOptStr(data, 'memberPhone', 30) &&
              data.monthKey is string && data.monthKey.size() >= 4 && data.monthKey.size() <= 24 &&
              data.monthLabel is string && data.monthLabel.size() >= 2 && data.monthLabel.size() <= 60 &&
              (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 10000000 &&
              (data.paidAmount is int || data.paidAmount is float) && data.paidAmount >= 0 && data.paidAmount <= 10000000 &&
-             data.status in ['DUE', 'PENDING_VERIFICATION', 'PAID', 'WAIVED'] &&
+             (!('fineAmount' in data) || ((data.fineAmount is int || data.fineAmount is float) && data.fineAmount >= 0 && data.fineAmount <= 1000000)) &&
+             (!('fineApplied' in data) || data.fineApplied is bool) &&
+             (!('fineWaived' in data) || data.fineWaived is bool) &&
+             (!('fineWaiveReason' in data) || (data.fineWaiveReason is string && data.fineWaiveReason.size() <= 400)) &&
+             (!('fineWaivedByUid' in data) || (data.fineWaivedByUid is string && data.fineWaivedByUid.size() <= 128)) &&
+             (!('dueDateMillis' in data) || data.dueDateMillis is int) &&
+             data.status in ['DUE', 'OVERDUE', 'PENDING', 'PENDING_VERIFICATION', 'PAID', 'APPROVED', 'WAIVED', 'REJECTED'] &&
              data.paymentMethod in ['', 'CASH', 'BKASH', 'NAGAD', 'ROCKET', 'BANK', 'QR', 'OTHER'] &&
-             isOptStr(data, 'transactionId', 120) &&
-             isOptStr(data, 'receiptNumber', 60) &&
-             isOptStr(data, 'notes', 500) &&
+             (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 120)) &&
+             (!('screenshotUrl' in data) || (data.screenshotUrl is string && data.screenshotUrl.size() <= 350000)) &&
+             (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
              data.paidAtMillis is int && data.paidAtMillis >= 0 &&
-             isOptStr(data, 'verifiedByUid', 128) &&
              data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -364,7 +411,7 @@ service cloud.firestore {
              data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 140 &&
              isOptStr(data, 'phone', 30) &&
              isOptStr(data, 'houseOrShop', 160) &&
-             (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
+             (data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 100000000 &&
              data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'ROCKET', 'BANK', 'QR', 'OTHER'] &&
              data.receiptNumber is string && data.receiptNumber.size() >= 2 && data.receiptNumber.size() <= 60 &&
              isOptStr(data, 'notes', 500) &&
@@ -384,9 +431,10 @@ service cloud.firestore {
         (isSignedIn() && request.auth.uid == userId) ||
         isSuperAdmin() ||
         hasPermission('MANAGE_MEMBERS') ||
+        hasPermission('APPROVE_MEMBERS') ||
         hasPermission('MANAGE_SETTINGS')
       );
-      allow list: if isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_SETTINGS');
+      allow list: if isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS') || hasPermission('MANAGE_SETTINGS');
 
       allow create: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
         isSuperAdmin() || (
@@ -394,23 +442,48 @@ service cloud.firestore {
           incoming().userId == request.auth.uid &&
           incoming().role == 'GENERAL_MEMBER' &&
           incoming().accountStatus == 'ACTIVE' &&
-          incoming().approvalStatus == 'PENDING'
+          incoming().approvalStatus == 'PENDING' &&
+          (!('registrationCompleted' in incoming()) || incoming().registrationCompleted == false) &&
+          (!('rejectionReason' in incoming()) || incoming().rejectionReason == '')
         )
       ) && incoming().keys().hasAll(['userId', 'displayName', 'role', 'accountStatus', 'approvalStatus', 'preferredLanguage', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
-      incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'role', 'accountStatus', 'approvalStatus', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'createdAt', 'updatedAt']);
+      incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'photoUrl', 'role', 'accountStatus', 'approvalStatus', 'registrationCompleted', 'rejectionReason', 'authProviders', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'createdAt', 'updatedAt']);
 
       allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) &&
         incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt && (
+        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) && (
         isSuperAdmin() ||
-        (hasPermission('MANAGE_MEMBERS') &&
+        ((hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS')) &&
           userId != superAdminUid() &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'accountStatus', 'updatedAt'])) ||
+          !exists(/databases/$(database)/documents/administrators/$(userId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'accountStatus', 'registrationCompleted', 'rejectionReason', 'updatedAt'])) ||
         (request.auth.uid == userId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoUrl', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'updatedAt']))
+          incoming().approvalStatus != 'APPROVED' &&
+          incoming().accountStatus == existing().accountStatus &&
+          incoming().role == existing().role &&
+          (existing().approvalStatus != 'APPROVED' || incoming().approvalStatus == 'APPROVED') &&
+          (!( 'rejectionReason' in incoming().diff(existing()).affectedKeys() ) || incoming().rejectionReason == '') &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'photoUrl', 'authProviders', 'registrationCompleted', 'approvalStatus', 'rejectionReason', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'updatedAt'])) ||
+        (request.auth.uid == userId &&
+          existing().approvalStatus == 'APPROVED' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'photoUrl', 'authProviders', 'preferredLanguage', 'notificationsEnabled', 'fcmToken', 'updatedAt']))
       );
 
       allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /identity_claims/{claimId} {
+      allow get: if isValidId(claimId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(claimId) && isSignedIn() &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().type in ['PHONE', 'EMAIL'] &&
+        isValidTimestamp(incoming().createdAt);
+      allow update: if isValidId(claimId) && isSignedIn() && (
+        isSuperAdmin() ||
+        (existing().ownerUid == request.auth.uid && incoming().ownerUid == request.auth.uid && incoming().type in ['PHONE', 'EMAIL'])
+      );
+      allow delete: if isValidId(claimId) && isSuperAdmin();
     }
 
     match /members/{memberId} {
@@ -428,20 +501,73 @@ service cloud.firestore {
       allow create: if isValidId(memberId) && isSignedIn() && isValidMemberProfile(incoming()) && (
         isSuperAdmin() ||
         hasPermission('MANAGE_MEMBERS') ||
+        (hasPermission('APPROVE_MEMBERS') && incoming().approvalStatus in ['APPROVED', 'PENDING']) ||
         (incoming().userId == request.auth.uid &&
          incoming().approvalStatus == 'PENDING' &&
-         incoming().status == 'INACTIVE')
+         incoming().status == 'INACTIVE' &&
+         (!('rejectionReason' in incoming()) || incoming().rejectionReason == '')) ||
+        (isApprovedUser() &&
+         memberId == ('mem_' + request.auth.uid) &&
+         incoming().userId == request.auth.uid &&
+         incoming().approvalStatus == 'APPROVED' &&
+         incoming().status == 'ACTIVE' &&
+         incoming().category == 'GENERAL')
       );
 
       allow update: if isValidId(memberId) && isSignedIn() && isValidMemberProfile(incoming()) &&
         incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt && (
+        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) && (
         isSuperAdmin() ||
         hasPermission('MANAGE_MEMBERS') ||
         (hasPermission('APPROVE_MEMBERS') &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'status', 'membershipNumber', 'qrToken', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'status', 'rejectionReason', 'membershipNumber', 'qrToken', 'bloodGroup', 'category', 'phone', 'updatedAt'])) ||
         (existing().userId == request.auth.uid &&
+          existing().approvalStatus in ['PENDING', 'REJECTED'] &&
+          incoming().approvalStatus == 'PENDING' &&
+          incoming().status == existing().status &&
+          (!('rejectionReason' in incoming()) || incoming().rejectionReason == '') &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'fatherName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup', 'phone', 'email', 'presentAddress', 'permanentAddress', 'occupation', 'photoUrl', 'documentType', 'documentNumber', 'documentImageUrl', 'emergencyContact', 'approvalStatus', 'rejectionReason', 'category', 'updatedAt'])) ||
+        (existing().userId == request.auth.uid &&
+          existing().approvalStatus == 'APPROVED' &&
           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'fatherName', 'motherName', 'dateOfBirth', 'gender', 'bloodGroup', 'phone', 'email', 'presentAddress', 'permanentAddress', 'occupation', 'photoUrl', 'emergencyContact', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(memberId) && isSuperAdmin();
+    }
+
+    match /member_directory/{memberId} {
+      allow get, list: if isApprovedUser();
+
+      allow create: if isValidId(memberId) && isSignedIn() && isValidPublicMemberProfile(incoming()) && (
+        hasAnyPermission(['MANAGE_MEMBERS', 'APPROVE_MEMBERS']) ||
+        (incoming().userId == request.auth.uid &&
+         incoming().approvalStatus == 'PENDING' &&
+         incoming().status == 'INACTIVE') ||
+        (isApprovedUser() &&
+         incoming().userId == request.auth.uid &&
+         exists(/databases/$(database)/documents/members/$(memberId)) &&
+         get(/databases/$(database)/documents/members/$(memberId)).data.userId == request.auth.uid &&
+         get(/databases/$(database)/documents/members/$(memberId)).data.approvalStatus == 'APPROVED' &&
+         incoming().approvalStatus == 'APPROVED' &&
+         incoming().status == get(/databases/$(database)/documents/members/$(memberId)).data.status)
+      );
+
+      allow update: if isValidId(memberId) && isSignedIn() && isValidPublicMemberProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+        hasAnyPermission(['MANAGE_MEMBERS', 'APPROVE_MEMBERS']) ||
+        (existing().userId == request.auth.uid &&
+         existing().approvalStatus == 'APPROVED' &&
+         incoming().approvalStatus == 'APPROVED' &&
+         incoming().status == existing().status &&
+         incoming().membershipNumber == existing().membershipNumber &&
+         incoming().category == existing().category &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bloodGroup', 'photoUrl', 'updatedAt'])) ||
+        (existing().userId == request.auth.uid &&
+         existing().approvalStatus in ['PENDING', 'REJECTED'] &&
+         incoming().approvalStatus == 'PENDING' &&
+         incoming().status == existing().status &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bloodGroup', 'photoUrl', 'category', 'approvalStatus', 'updatedAt']))
       );
 
       allow delete: if isValidId(memberId) && isSuperAdmin();
@@ -452,23 +578,23 @@ service cloud.firestore {
         request.auth.uid == adminUid || isSuperAdmin() || hasPermission('MANAGE_SETTINGS')
       );
       allow list: if isSuperAdmin() || hasPermission('MANAGE_SETTINGS');
-      allow create, update, delete: if isValidId(adminUid) && isSuperAdmin() && (
+      allow create, update, delete: if isValidId(adminUid) && adminUid != superAdminUid() && isSuperAdmin() && (
         request.method == 'delete' || isValidAdministrator(incoming())
       );
     }
 
     match /roles/{roleId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update, delete: if isValidId(roleId) && isSuperAdmin();
     }
 
     match /permissions/{permissionId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update, delete: if isValidId(permissionId) && isSuperAdmin();
     }
 
     match /committees/{committeeId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(committeeId) && isValidCommittee(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_COMMITTEES')
       );
@@ -476,7 +602,7 @@ service cloud.firestore {
     }
 
     match /committee_members/{cmId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(cmId) && isValidCommitteeMember(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_COMMITTEES')
       );
@@ -549,7 +675,7 @@ service cloud.firestore {
     }
 
     match /funds/{fundId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(fundId) && isValidFund(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS')
       );
@@ -559,10 +685,10 @@ service cloud.firestore {
     match /transactions/{transactionId} {
       allow get: if isValidId(transactionId) && (
         isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') ||
-        (isSignedIn() && existing().createdByUid == request.auth.uid)
+        (isApprovedUser() && existing().createdByUid == request.auth.uid)
       );
       allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') ||
-        (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+        (isApprovedUser() && resource.data.createdByUid == request.auth.uid);
 
       allow create: if isValidId(transactionId) && isValidTransaction(incoming()) &&
         incoming().createdByUid == request.auth.uid && (
@@ -582,10 +708,10 @@ service cloud.firestore {
     match /receipts/{receiptId} {
       allow get: if isValidId(receiptId) && (
         isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') ||
-        (isSignedIn() && existing().ownerUid == request.auth.uid)
+        (isApprovedUser() && existing().ownerUid == request.auth.uid)
       );
       allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') ||
-        (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        (isApprovedUser() && resource.data.ownerUid == request.auth.uid);
 
       allow create: if isValidId(receiptId) && isSignedIn() &&
         incoming().receiptNumber is string && incoming().receiptNumber.size() >= 2 &&
@@ -597,7 +723,7 @@ service cloud.firestore {
     }
 
     match /events/{eventId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(eventId) && isValidEvent(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_EVENTS')
       );
@@ -616,7 +742,7 @@ service cloud.firestore {
     }
 
     match /meetings/{meetingId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(meetingId) && isValidMeeting(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_MEETINGS')
       );
@@ -624,7 +750,7 @@ service cloud.firestore {
     }
 
     match /meeting_minutes/{minuteId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(minuteId) && isSignedIn() &&
         incoming().meetingId is string && incoming().minutesText is string && incoming().minutesText.size() <= 5000 &&
         isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) && (
@@ -634,7 +760,7 @@ service cloud.firestore {
     }
 
     match /notices/{noticeId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(noticeId) && isValidNotice(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_NOTICES')
       );
@@ -643,13 +769,13 @@ service cloud.firestore {
 
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isSignedIn() && (
-        existing().targetType == 'ALL' ||
+        (isApprovedUser() && existing().targetType == 'ALL') ||
         existing().targetUid == request.auth.uid ||
         isSuperAdmin() ||
         hasPermission('MANAGE_NOTIFICATIONS')
       );
       allow list: if isSignedIn() && (
-        resource.data.targetType == 'ALL' ||
+        (isApprovedUser() && resource.data.targetType == 'ALL') ||
         resource.data.targetUid == request.auth.uid ||
         isSuperAdmin() ||
         hasPermission('MANAGE_NOTIFICATIONS')
@@ -660,7 +786,9 @@ service cloud.firestore {
         incoming().targetType in ['ALL', 'ROLE', 'USER'] &&
         incoming().readByUids is list &&
         isValidTimestamp(incoming().createdAt) && (
-        isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') || hasPermission('MANAGE_NOTICES')
+        isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') || hasPermission('MANAGE_NOTICES') ||
+        hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS') ||
+        hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS')
       );
       allow update: if isValidId(notificationId) && isSignedIn() && (
         isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') ||
@@ -672,7 +800,7 @@ service cloud.firestore {
     }
 
     match /albums/{albumId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(albumId) && isSignedIn() &&
         incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 120 &&
         incoming().description is string && incoming().description.size() <= 500 &&
@@ -683,7 +811,7 @@ service cloud.firestore {
     }
 
     match /gallery/{mediaId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(mediaId) && isSignedIn() &&
         incoming().albumId is string && incoming().title is string && incoming().title.size() <= 140 &&
         incoming().mediaUrl is string && incoming().mediaUrl.size() >= 5 && incoming().mediaUrl.size() <= 350000 &&
@@ -697,17 +825,17 @@ service cloud.firestore {
     match /welfare_applications/{appId} {
       allow get: if isValidId(appId) && (
         isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
-        (isSignedIn() && existing().applicantUid == request.auth.uid)
+        (isApprovedUser() && existing().applicantUid == request.auth.uid)
       );
       allow list: if isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
-        (isSignedIn() && resource.data.applicantUid == request.auth.uid);
+        (isApprovedUser() && resource.data.applicantUid == request.auth.uid);
 
-      allow create: if isValidId(appId) && isSignedIn() && isValidWelfare(incoming()) && (
+      allow create: if isValidId(appId) && isApprovedUser() && isValidWelfare(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
         (incoming().applicantUid == request.auth.uid && incoming().status == 'PENDING')
       );
 
-      allow update: if isValidId(appId) && isSignedIn() && isValidWelfare(incoming()) &&
+      allow update: if isValidId(appId) && isApprovedUser() && isValidWelfare(incoming()) &&
         incoming().applicantUid == existing().applicantUid &&
         incoming().createdAt == existing().createdAt && (
         isSuperAdmin() || hasPermission('MANAGE_WELFARE') ||
@@ -721,17 +849,17 @@ service cloud.firestore {
     match /blood_donors/{donorId} {
       allow get: if isValidId(donorId) && (
         isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
-        (isSignedIn() && existing().donorUid == request.auth.uid)
+        (isApprovedUser() && existing().donorUid == request.auth.uid)
       );
       allow list: if isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
-        (isSignedIn() && resource.data.donorUid == request.auth.uid);
+        (isApprovedUser() && resource.data.donorUid == request.auth.uid);
 
-      allow create: if isValidId(donorId) && isSignedIn() && isValidBloodDonor(incoming()) && (
+      allow create: if isValidId(donorId) && isApprovedUser() && isValidBloodDonor(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
         incoming().donorUid == request.auth.uid
       );
 
-      allow update: if isValidId(donorId) && isSignedIn() && isValidBloodDonor(incoming()) &&
+      allow update: if isValidId(donorId) && isApprovedUser() && isValidBloodDonor(incoming()) &&
         incoming().donorUid == existing().donorUid &&
         incoming().createdAt == existing().createdAt && (
         isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
@@ -740,16 +868,16 @@ service cloud.firestore {
 
       allow delete: if isValidId(donorId) && (
         isSuperAdmin() || hasPermission('MANAGE_MEMBERS') ||
-        (isSignedIn() && existing().donorUid == request.auth.uid)
+        (isApprovedUser() && existing().donorUid == request.auth.uid)
       );
     }
 
     match /polls/{pollId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create: if isValidId(pollId) && isValidPoll(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_POLLS')
       );
-      allow update: if isValidId(pollId) && isSignedIn() && isValidPoll(incoming()) &&
+      allow update: if isValidId(pollId) && isApprovedUser() && isValidPoll(incoming()) &&
         incoming().createdAt == existing().createdAt && (
         isSuperAdmin() || hasPermission('MANAGE_POLLS') ||
         (existing().active == true &&
@@ -832,52 +960,75 @@ service cloud.firestore {
     }
 
     match /app_config/{configId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update: if isValidId(configId) && isSignedIn() &&
         incoming().configType is string &&
         isOptStr(incoming(), 'paymentQrImageUrl', 350000) &&
+        isOptInt(incoming(), 'installmentDueDay') &&
+        isOptNum(incoming(), 'fineAmountPerInstallment') &&
         isValidTimestamp(incoming().updatedAt) && (
-        isSuperAdmin() || hasPermission('MANAGE_SETTINGS') ||
-        (configId == 'payment_settings' && (hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS') || hasPermission('APPROVE_TRANSACTIONS'))) ||
-        (configId == 'dashboard_stats' && (hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS') || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS')))
+        hasPermission('MANAGE_SETTINGS') ||
+        (configId == 'payment_settings' && hasAnyPermission(['MANAGE_FINANCE', 'MANAGE_DONATIONS', 'APPROVE_TRANSACTIONS'])) ||
+        (configId == 'dashboard_stats' && hasAnyPermission(['MANAGE_MEMBERS', 'APPROVE_MEMBERS', 'MANAGE_FINANCE', 'APPROVE_TRANSACTIONS', 'MANAGE_DONATIONS']))
       );
       allow delete: if false;
     }
 
+    match /used_transactions/{txId} {
+      allow get: if isValidId(txId) && isApprovedUser();
+      allow list: if false;
+      allow create: if isValidId(txId) && isApprovedUser() &&
+        incoming().transactionId is string && incoming().transactionId.size() >= 3 && incoming().transactionId.size() <= 120 &&
+        incoming().dueId is string && incoming().dueId.size() >= 1 && incoming().dueId.size() <= 128 &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status in ['PENDING', 'VERIFIED'] &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if isValidId(txId) &&
+        hasAnyPermission(['MANAGE_FINANCE', 'APPROVE_TRANSACTIONS', 'MANAGE_DONATIONS']);
+    }
+
     match /monthly_dues/{dueId} {
       allow get: if isValidId(dueId) && (
-        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
-        (isSignedIn() && existing().memberUid == request.auth.uid)
+        hasAnyPermission(['MANAGE_FINANCE', 'APPROVE_TRANSACTIONS', 'MANAGE_DONATIONS']) ||
+        (isApprovedUser() && existing().memberUid == request.auth.uid)
       );
-      allow list: if isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
-        (isSignedIn() && resource.data.memberUid == request.auth.uid);
+      allow list: if hasAnyPermission(['MANAGE_FINANCE', 'APPROVE_TRANSACTIONS', 'MANAGE_DONATIONS']) ||
+        (isApprovedUser() && resource.data.memberUid == request.auth.uid);
 
       allow create: if isValidId(dueId) && isSignedIn() && isValidMonthlyChanda(incoming()) && (
-        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
-        (incoming().memberUid == request.auth.uid &&
+        hasAnyPermission(['MANAGE_FINANCE', 'APPROVE_TRANSACTIONS', 'MANAGE_DONATIONS']) ||
+        (isApprovedUser() &&
+         incoming().memberUid == request.auth.uid &&
          incoming().recordedByUid == request.auth.uid &&
-         incoming().status == 'PENDING_VERIFICATION' &&
-         incoming().verifiedByUid == '')
+         incoming().status in ['PENDING', 'PENDING_VERIFICATION'] &&
+         incoming().verifiedByUid == '' &&
+         (!('fineWaived' in incoming()) || incoming().fineWaived == false))
       );
 
-      allow update: if isValidId(dueId) && isSignedIn() && isValidMonthlyChanda(incoming()) &&
+      allow update: if isValidId(dueId) && isSignedIn() &&
         incoming().memberUid == existing().memberUid &&
-        incoming().createdAt == existing().createdAt && (
-        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
-        (existing().memberUid == request.auth.uid &&
-         existing().status == 'DUE' &&
-         incoming().status == 'PENDING_VERIFICATION' &&
+        incoming().createdAt == existing().createdAt &&
+        isValidMonthlyChanda(incoming()) && (
+        hasAnyPermission(['MANAGE_FINANCE', 'APPROVE_TRANSACTIONS', 'MANAGE_DONATIONS']) ||
+        (isApprovedUser() &&
+         existing().memberUid == request.auth.uid &&
+         existing().status in ['DUE', 'OVERDUE', 'REJECTED'] &&
+         incoming().status in ['PENDING', 'PENDING_VERIFICATION'] &&
          incoming().amount == existing().amount &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'paymentMethod', 'transactionId', 'notes', 'paidAtMillis', 'recordedByUid', 'updatedAt']))
+         incoming().fineWaived == existing().fineWaived &&
+         incoming().fineWaiveReason == existing().fineWaiveReason &&
+         incoming().fineWaivedByUid == existing().fineWaivedByUid &&
+         incoming().dueDateMillis == existing().dueDateMillis &&
+         (!('fineAmount' in incoming()) || !('fineAmount' in existing()) || incoming().fineAmount >= existing().fineAmount) &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'fineAmount', 'fineApplied', 'status', 'paymentMethod', 'transactionId', 'screenshotUrl', 'rejectionReason', 'notes', 'paidAtMillis', 'recordedByUid', 'updatedAt']))
       );
 
-      allow delete: if isValidId(dueId) && (
-        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
-      );
+      allow delete: if isValidId(dueId) &&
+        hasAnyPermission(['MANAGE_FINANCE', 'MANAGE_DONATIONS']);
     }
 
     match /area_campaigns/{campaignId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create: if isValidId(campaignId) && isSignedIn() && isValidAreaCampaign(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
       );
@@ -906,7 +1057,7 @@ service cloud.firestore {
     }
 
     match /app_versions/{versionId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isApprovedUser();
       allow create, update, delete: if isValidId(versionId) && (
         isSuperAdmin() || hasPermission('MANAGE_VERSIONS')
       );

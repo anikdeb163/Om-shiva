@@ -13,6 +13,9 @@
         "role": { "type": "string" },
         "accountStatus": { "type": "string" },
         "approvalStatus": { "type": "string" },
+        "registrationCompleted": { "type": "boolean" },
+        "rejectionReason": { "type": "string" },
+        "authProviders": { "type": "array" },
         "preferredLanguage": { "type": "string" },
         "notificationsEnabled": { "type": "boolean" },
         "fcmToken": { "type": "string" },
@@ -41,6 +44,10 @@
         "occupation": { "type": "string" },
         "joiningDate": { "type": "string" },
         "photoUrl": { "type": "string" },
+        "documentType": { "type": "string" },
+        "documentNumber": { "type": "string" },
+        "documentImageUrl": { "type": "string" },
+        "rejectionReason": { "type": "string" },
         "status": { "type": "string" },
         "approvalStatus": { "type": "string" },
         "category": { "type": "string" },
@@ -50,6 +57,25 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "membershipNumber", "fullName", "bloodGroup", "phone", "status", "approvalStatus", "category", "createdAt", "updatedAt"]
+    },
+    "PublicMemberProfile": {
+      "title": "PublicMemberProfile",
+      "description": "Privacy-safe public member directory profile without phone, email, address, or ID documents.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "membershipNumber": { "type": "string" },
+        "fullName": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string" },
+        "approvalStatus": { "type": "string" },
+        "joiningDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "membershipNumber", "fullName", "bloodGroup", "category", "status", "approvalStatus", "createdAt", "updatedAt"]
     },
     "Administrator": {
       "title": "Administrator",
@@ -504,11 +530,16 @@
         "githubRepo": { "type": "string" },
         "totalMembers": { "type": "integer" },
         "activeMembers": { "type": "integer" },
+        "approvedMembers": { "type": "integer" },
+        "pendingMembers": { "type": "integer" },
+        "rejectedMembers": { "type": "integer" },
         "totalDonations": { "type": "number" },
         "totalIncome": { "type": "number" },
         "totalExpenses": { "type": "number" },
         "totalMonthlyChanda": { "type": "number" },
         "totalMonthlyDue": { "type": "number" },
+        "totalFinesDue": { "type": "number" },
+        "pendingPaymentsCount": { "type": "integer" },
         "totalAreaCollection": { "type": "number" },
         "availableFunds": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -517,18 +548,14 @@
     },
     "PaymentSettingsDoc": {
       "title": "PaymentSettingsDoc",
-      "description": "Organization bank, mobile banking, default monthly chanda, and customizable QR settings.",
+      "description": "Organization bKash number, default monthly chanda, due day, late fine, and customizable Bangla QR settings.",
       "type": "object",
       "properties": {
         "configType": { "type": "string" },
         "defaultMonthlyChanda": { "type": "number" },
-        "bankName": { "type": "string" },
-        "bankAccountName": { "type": "string" },
-        "bankAccountNumber": { "type": "string" },
-        "bankBranchOrRouting": { "type": "string" },
+        "installmentDueDay": { "type": "integer" },
+        "fineAmountPerInstallment": { "type": "number" },
         "bkashNumber": { "type": "string" },
-        "nagadNumber": { "type": "string" },
-        "rocketNumber": { "type": "string" },
         "paymentInstructions": { "type": "string" },
         "qrPayloadText": { "type": "string" },
         "paymentQrImageUrl": { "type": "string" },
@@ -538,7 +565,7 @@
     },
     "MonthlyChandaRecord": {
       "title": "MonthlyChandaRecord",
-      "description": "Per-member monthly Samity Chanda due and payment history record.",
+      "description": "Per-member monthly Samity Chanda due, fine, screenshot, and payment history record.",
       "type": "object",
       "properties": {
         "memberId": { "type": "string" },
@@ -550,9 +577,17 @@
         "monthLabel": { "type": "string" },
         "amount": { "type": "number" },
         "paidAmount": { "type": "number" },
+        "fineAmount": { "type": "number" },
+        "fineApplied": { "type": "boolean" },
+        "fineWaived": { "type": "boolean" },
+        "fineWaiveReason": { "type": "string" },
+        "fineWaivedByUid": { "type": "string" },
+        "dueDateMillis": { "type": "integer" },
         "status": { "type": "string" },
         "paymentMethod": { "type": "string" },
         "transactionId": { "type": "string" },
+        "screenshotUrl": { "type": "string" },
+        "rejectionReason": { "type": "string" },
         "receiptNumber": { "type": "string" },
         "notes": { "type": "string" },
         "paidAtMillis": { "type": "integer" },
@@ -562,6 +597,31 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["memberId", "memberUid", "memberName", "monthKey", "monthLabel", "amount", "paidAmount", "status", "paymentMethod", "paidAtMillis", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "IdentityClaim": {
+      "title": "IdentityClaim",
+      "description": "Atomic duplicate phone/email prevention lock.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "type": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "type", "createdAt"]
+    },
+    "UsedTransactionClaim": {
+      "title": "UsedTransactionClaim",
+      "description": "Atomic duplicate transaction ID prevention lock.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "dueId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "dueId", "ownerUid", "status", "createdAt"]
     },
     "AreaCampaign": {
       "title": "AreaCampaign",
@@ -641,6 +701,7 @@
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User accounts" },
     "/members/{memberId}": { "schema": { "$ref": "#/entities/MemberProfile" }, "description": "Member profiles" },
+    "/member_directory/{memberId}": { "schema": { "$ref": "#/entities/PublicMemberProfile" }, "description": "Sanitized public member directory profiles" },
     "/administrators/{adminUid}": { "schema": { "$ref": "#/entities/Administrator" }, "description": "Admin role assignments" },
     "/roles/{roleId}": { "schema": { "$ref": "#/entities/RoleDefinition" }, "description": "Role catalog" },
     "/permissions/{permissionId}": { "schema": { "$ref": "#/entities/PermissionDefinition" }, "description": "Permission catalog" },
@@ -672,6 +733,8 @@
     "/area_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/AreaCampaign" }, "description": "Area/locality collection campaigns" },
     "/area_collections/{entryId}": { "schema": { "$ref": "#/entities/AreaCollectionEntry" }, "description": "Individual area Chanda entries" },
     "/app_versions/{versionId}": { "schema": { "$ref": "#/entities/AppVersion" }, "description": "App version releases" },
-    "/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Backup records" }
+    "/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Backup records" },
+    "/identity_claims/{claimId}": { "schema": { "$ref": "#/entities/IdentityClaim" }, "description": "Unique phone/email identity locks" },
+    "/used_transactions/{txId}": { "schema": { "$ref": "#/entities/UsedTransactionClaim" }, "description": "Unique payment transaction locks" }
   }
 }

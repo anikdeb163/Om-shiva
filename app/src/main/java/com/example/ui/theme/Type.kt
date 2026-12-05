@@ -19,11 +19,29 @@ val OmBodyFont = FontFamily(
 )
 
 val OmTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = OmDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 44.sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = OmDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp
+    ),
     displaySmall = TextStyle(
         fontFamily = OmDisplayFont,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 36.sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = OmDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = OmDisplayFont,
@@ -49,6 +67,12 @@ val OmTypography = Typography(
         fontSize = 16.sp,
         lineHeight = 22.sp
     ),
+    titleSmall = TextStyle(
+        fontFamily = OmBodyFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
     bodyLarge = TextStyle(
         fontFamily = OmBodyFont,
         fontWeight = FontWeight.Normal,
@@ -61,11 +85,23 @@ val OmTypography = Typography(
         fontSize = 13.5.sp,
         lineHeight = 20.sp
     ),
+    bodySmall = TextStyle(
+        fontFamily = OmBodyFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp
+    ),
     labelLarge = TextStyle(
         fontFamily = OmBodyFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 18.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = OmBodyFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
         fontFamily = OmBodyFont,

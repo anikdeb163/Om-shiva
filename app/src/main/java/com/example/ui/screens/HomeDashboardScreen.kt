@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,12 @@ import com.example.R
 import com.example.config.SuperAdminConfig
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
+import com.example.model.collectedAmount
+import com.example.model.effectiveFine
+import com.example.model.isPaidStatus
+import com.example.model.isPendingVerification
+import com.example.model.isUnpaidDue
+import com.example.model.totalPayable
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OmCard
 import com.example.ui.components.OmTopBar
@@ -105,6 +112,7 @@ fun HomeDashboardScreen(
     val areaCampaigns by vm.areaCampaigns.collectAsState()
     val versions by vm.appVersions.collectAsState()
     val membersState by vm.membersState.collectAsState()
+    val publicDirectoryState by vm.publicDirectoryMembers.collectAsState()
     val lang by vm.language.collectAsState()
 
     val unreadCount = notifications.count { !it.readByUids.contains(vm.currentUserId) }
@@ -112,8 +120,13 @@ fun HomeDashboardScreen(
         it.targetType == "USER" && it.targetUid == vm.currentUserId && !it.readByUids.contains(vm.currentUserId)
     }
     val myChandas = chandaList.filter { it.memberUid == vm.currentUserId }
-    val myPaidTotal = myChandas.filter { it.status == "PAID" }.sumOf { if (it.paidAmount > 0) it.paidAmount else it.amount }
-    val myDueTotal = myChandas.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
+    val myPaidTotal = myChandas.filter { it.isPaidStatus() }.sumOf { it.collectedAmount() }
+    val myDueTotal = myChandas.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.totalPayable() }
+    val myFineTotal = myChandas.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.effectiveFine() }
+    val nowMillis = System.currentTimeMillis()
+    val myOverdueCount = myChandas.count {
+        it.isUnpaidDue() && (it.status == "OVERDUE" || it.effectiveFine() > 0.0 || (it.dueDateMillis in 1 until nowMillis))
+    }
 
     val latestVersion = versions.maxByOrNull { it.versionCode }
     val hasUpdate = latestVersion != null && latestVersion.versionCode > vm.currentVersionCode
@@ -163,17 +176,33 @@ fun HomeDashboardScreen(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.2.dp, SacredGold.copy(alpha = 0.7f)),
+                    shadowElevation = 6.dp,
                     onClick = { onNavigate(Routes.MONTHLY_CHANDA) }
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                Brush.linearGradient(listOf(RoyalBlueAccent, Color(0xFF214E9A), SaffronPrimary))
-                            )
-                            .padding(20.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_puja_hero_banner),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alpha = 0.30f,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            RoyalBlueAccent.copy(alpha = 0.90f),
+                                            Color(0xFF1F4287).copy(alpha = 0.84f),
+                                            SaffronPrimary.copy(alpha = 0.86f)
+                                        )
+                                    )
+                                )
+                                .padding(20.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     shape = CircleShape,
@@ -242,6 +271,32 @@ fun HomeDashboardScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                }
+            }
+
+            // Overdue / Late Fine Alert Card for Current Member
+            if (myOverdueCount > 0 || myFineTotal > 0.0) {
+                item {
+                    Surface(
+                        color = ErrorCrimsonBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, ErrorCrimson.copy(alpha = 0.4f)),
+                        onClick = { onNavigate(Routes.MONTHLY_CHANDA) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("বকেয়া মাসিক চাঁদা ও জরিমানা সতর্কতা", style = MaterialTheme.typography.titleSmall, color = ErrorCrimson, fontWeight = FontWeight.Bold)
+                                StatusPill("OVERDUE", "OVERDUE")
+                            }
+                            Text(
+                                "আপনার $myOverdueCount টি বকেয়া কিস্তি রয়েছে। মোট বকেয়া: ${formatCurrency(myDueTotal)} (জরিমানা: ${formatCurrency(myFineTotal)})। অনুগ্রহ করে bKash বা বাংলা QR-এ পরিশোধ করুন।",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ErrorCrimson
+                            )
                         }
                     }
                 }
@@ -336,11 +391,22 @@ fun HomeDashboardScreen(
                 val totalIncomePlus = (stats?.totalIncome ?: 0.0) + (stats?.totalDonations ?: 0.0) + monthlyCollected + areaTotal
                 val totalExpense = stats?.totalExpenses ?: 0.0
 
+                val dirMembers = (publicDirectoryState as? UiState.Success)?.data ?: emptyList()
+                val approvedDirCount = dirMembers.count { it.approvalStatus == "APPROVED" }.toLong()
+                val activeDirCount = dirMembers.count { it.approvalStatus == "APPROVED" && it.status == "ACTIVE" }.toLong()
+                val displayTotalMembers = maxOf(stats?.totalMembers ?: 0L, approvedDirCount)
+                val displayActiveMembers = maxOf(stats?.activeMembers ?: 0L, activeDirCount)
+                val displayApprovedMembers = maxOf(stats?.approvedMembers ?: 0L, approvedDirCount)
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(strings.samityOverviewTitle, style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatTile(strings.totalMembers, (stats?.totalMembers ?: 0L).toString(), RoyalBlueAccent, Modifier.weight(1f))
-                        StatTile(strings.activeMembers, (stats?.activeMembers ?: 0L).toString(), SaffronPrimary, Modifier.weight(1f))
+                        StatTile(strings.totalMembers, displayTotalMembers.toString(), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
+                        StatTile(strings.activeMembers, displayActiveMembers.toString(), SaffronPrimary, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile("অনুমোদিত / অপেক্ষমাণ", "$displayApprovedMembers / ${stats?.pendingMembers ?: 0}", RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
+                        StatTile("যাচাই বাকি / বাতিল সদস্য", "${stats?.pendingPaymentsCount ?: 0} পেমেন্ট • ${stats?.rejectedMembers ?: 0} জন", WarningAmber, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile(strings.totalFunds, formatCurrency(stats?.availableFunds ?: 0.0), SacredGold, Modifier.weight(1f))
@@ -348,10 +414,13 @@ fun HomeDashboardScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile(strings.totalMonthlyDue, formatCurrency(monthlyDue), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
-                        StatTile(strings.totalAreaCollection, formatCurrency(areaTotal), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.AREA_COLLECTION) })
+                        StatTile("মোট বকেয়া জরিমানা", formatCurrency(stats?.totalFinesDue ?: 0.0), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(strings.totalAreaCollection, formatCurrency(areaTotal), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.AREA_COLLECTION) })
                         StatTile(strings.totalDonations, formatCurrency(stats?.totalDonations ?: 0.0), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.DONATIONS) })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile(strings.totalExpenses, formatCurrency(totalExpense), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.FINANCE) })
                     }
 
@@ -475,13 +544,20 @@ fun HomeDashboardScreen(
             // Birthday & Special Day Preview
             item {
                 val memberList = (membersState as? UiState.Success)?.data ?: emptyList()
+                val canViewAllBirthdays = access.has(com.example.model.OrgPermission.MANAGE_MEMBERS) ||
+                    access.has(com.example.model.OrgPermission.APPROVE_MEMBERS)
                 OmCard(onClick = { onNavigate(Routes.BIRTHDAYS) }) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Cake, contentDescription = null, tint = SaffronPrimary)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.birthdayReminders, style = MaterialTheme.typography.titleMedium)
-                            Text("Recorded DOB profiles: ${memberList.count { it.dateOfBirth.isNotBlank() }}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text(
+                                text = if (canViewAllBirthdays) "সংরক্ষিত জন্মদিন প্রোফাইল: ${memberList.count { it.dateOfBirth.isNotBlank() }}"
+                                else "ধর্মীয় উৎসব ও ব্যক্তিগত জন্মদিন ক্যালেন্ডার দেখুন",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
                         }
                     }
                 }

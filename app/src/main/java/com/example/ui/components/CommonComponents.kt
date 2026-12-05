@@ -37,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -100,54 +101,62 @@ fun OmTopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {}
 ) {
-    TopAppBar(
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onBack == null) {
-                    Image(
-                        painter = painterResource(id = R.drawable.om_shiva_logo),
-                        contentDescription = "Om Shiva",
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                }
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = RoyalBlueAccent,
-                        maxLines = 1
-                    )
-                    if (!subtitle.isNullOrBlank()) {
+    Column {
+        TopAppBar(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack == null) {
+                        Surface(
+                            shape = CircleShape,
+                            border = BorderStroke(1.5.dp, SacredGold)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.om_shiva_logo),
+                                contentDescription = "Om Shiva",
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column {
                         Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = RoyalBlueAccent,
                             maxLines = 1
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            },
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = RoyalBlueAccent
                         )
                     }
                 }
-            }
-        },
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = RoyalBlueAccent
-                    )
-                }
-            }
-        },
-        actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = WarmCreamSurface,
-            titleContentColor = RoyalBlueAccent
+            },
+            actions = { actions() },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = WarmCreamSurface,
+                titleContentColor = RoyalBlueAccent
+            )
         )
-    )
+        HorizontalDivider(thickness = 0.8.dp, color = SoftGoldBorder.copy(alpha = 0.75f))
+    }
 }
 
 @Composable
@@ -163,7 +172,7 @@ fun OmCard(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = CardWhite),
             border = BorderStroke(1.dp, SoftGoldBorder),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             content = content
         )
     } else {
@@ -172,7 +181,7 @@ fun OmCard(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = CardWhite),
             border = BorderStroke(1.dp, SoftGoldBorder),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             content = content
         )
     }
@@ -181,10 +190,10 @@ fun OmCard(
 @Composable
 fun StatusPill(text: String, statusType: String = "NEUTRAL") {
     val (bg, fg) = when (statusType.uppercase()) {
-        "APPROVED", "ACTIVE", "VERIFIED", "COMPLETED", "RESOLVED", "DISBURSED" -> SuccessGreenBg to SuccessGreen
-        "PENDING", "OPEN", "IN_REVIEW", "SCHEDULED" -> WarningAmberBg to WarningAmber
-        "REJECTED", "SUSPENDED", "CANCELLED", "EMERGENCY" -> ErrorCrimsonBg to ErrorCrimson
-        "GOLD" -> SacredGoldLight to SacredGold
+        "APPROVED", "PAID", "ACTIVE", "VERIFIED", "COMPLETED", "RESOLVED", "DISBURSED" -> SuccessGreenBg to SuccessGreen
+        "PENDING", "PENDING_VERIFICATION", "INCOMPLETE", "OPEN", "IN_REVIEW", "SCHEDULED" -> WarningAmberBg to WarningAmber
+        "REJECTED", "OVERDUE", "DUE", "SUSPENDED", "CANCELLED", "EMERGENCY" -> ErrorCrimsonBg to ErrorCrimson
+        "GOLD", "WAIVED" -> SacredGoldLight to SacredGold
         else -> RoyalBlueLight to RoyalBlueAccent
     }
     Surface(

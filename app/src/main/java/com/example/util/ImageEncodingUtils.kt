@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -26,37 +28,17 @@ object ImageEncodingUtils {
         maxDataUriLength: Int = 240_000
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: throw IllegalArgumentException("Unable to read selected image")
-
-            val srcW = bounds.outWidth
-            val srcH = bounds.outHeight
-            if (srcW <= 0 || srcH <= 0) {
-                throw IllegalArgumentException("Invalid image file")
-            }
-
-            var inSampleSize = 1
-            while ((srcW / inSampleSize) > maxDimensionPx * 2 || (srcH / inSampleSize) > maxDimensionPx * 2) {
-                inSampleSize *= 2
-            }
-
-            val decodeOpts = BitmapFactory.Options().apply {
-                this.inSampleSize = inSampleSize
-            }
-            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: throw IllegalArgumentException("Unable to decode image")
+            val decoded = decodeBitmapFromUri(context, uri, maxDimensionPx)
+                ?: throw IllegalArgumentException("ছবি পড়া সম্ভব হয়নি, অনুগ্রহ করে অন্য একটি JPG/PNG ছবি বেছে নিন।")
 
             val scaled = scaleDownIfNeeded(decoded, maxDimensionPx)
-            if (scaled !== decoded) {
+            if (scaled !== decoded && !decoded.isRecycled) {
                 decoded.recycle()
             }
 
             var dataUri = ""
             try {
-                val qualities = intArrayOf(80, 68, 56, 44, 34)
+                val qualities = intArrayOf(82, 70, 58, 46, 36)
                 for (q in qualities) {
                     val baos = ByteArrayOutputStream()
                     scaled.compress(Bitmap.CompressFormat.JPEG, q, baos)
@@ -75,17 +57,58 @@ object ImageEncodingUtils {
                         val encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                         dataUri = "data:image/jpeg;base64,$encoded"
                     } finally {
-                        if (smaller !== scaled) smaller.recycle()
+                        if (smaller !== scaled && !smaller.isRecycled) smaller.recycle()
                     }
                 }
             } finally {
-                scaled.recycle()
+                if (!scaled.isRecycled) scaled.recycle()
             }
 
             require(dataUri.length <= 340_000) {
                 "Image is too large after compression. Please pick a smaller image."
             }
             dataUri
+        }
+    }
+
+    private fun decodeBitmapFromUri(context: Context, uri: Uri, maxDimensionPx: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val decodedModern = runCatching {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maxSide = max(w, h)
+                    if (maxSide > maxDimensionPx) {
+                        val ratio = maxDimensionPx.toFloat() / maxSide.toFloat()
+                        decoder.setTargetSize(
+                            max(1, (w * ratio).roundToInt()),
+                            max(1, (h * ratio).roundToInt())
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (decodedModern != null) return decodedModern
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        if (srcW <= 0 || srcH <= 0) return null
+
+        var inSampleSize = 1
+        while ((srcW / inSampleSize) > maxDimensionPx * 2 || (srcH / inSampleSize) > maxDimensionPx * 2) {
+            inSampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+        }
+        return context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
         }
     }
 
@@ -98,13 +121,18 @@ object ImageEncodingUtils {
         return Bitmap.createScaledBitmap(src, targetW, targetH, true)
     }
 
-    fun decodeDataUriBitmap(dataUri: String): ImageBitmap? {
+    fun decodeDataUriAndroidBitmap(dataUri: String): Bitmap? {
+        if (dataUri.isBlank()) return null
         return runCatching {
             val commaIdx = dataUri.indexOf(',')
             val b64 = if (commaIdx >= 0) dataUri.substring(commaIdx + 1) else dataUri
             val bytes = Base64.decode(b64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }.getOrNull()
+    }
+
+    fun decodeDataUriBitmap(dataUri: String): ImageBitmap? {
+        return decodeDataUriAndroidBitmap(dataUri)?.asImageBitmap()
     }
 
     fun saveBackupJsonFile(context: Context, jsonContent: String, fileName: String): File {

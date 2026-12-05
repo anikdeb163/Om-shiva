@@ -6,6 +6,12 @@ import androidx.core.content.FileProvider
 import com.example.model.AreaCampaign
 import com.example.model.AreaCollectionEntry
 import com.example.model.MonthlyChandaRecord
+import com.example.model.collectedAmount
+import com.example.model.effectiveFine
+import com.example.model.isPaidStatus
+import com.example.model.isPendingVerification
+import com.example.model.isUnpaidDue
+import com.example.model.totalPayable
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -29,12 +35,15 @@ object ExcelGenerator {
             "Member Name",
             "Phone",
             "Month",
-            "Due Amount",
+            "Base Amount",
+            "Fine",
+            "Total Payable",
             "Paid Amount",
             "Status",
             "Method",
             "Transaction ID",
             "Receipt No",
+            "Rejection Reason",
             "Paid Date",
             "Notes"
         )
@@ -44,6 +53,7 @@ object ExcelGenerator {
             add(headers)
             records.forEachIndexed { idx, r ->
                 val dateStr = if (r.paidAtMillis > 0L) dateFmt.format(Date(r.paidAtMillis)) else "-"
+                val fine = r.effectiveFine()
                 add(
                     listOf(
                         (idx + 1).toString(),
@@ -52,20 +62,34 @@ object ExcelGenerator {
                         r.memberPhone,
                         r.monthLabel.ifBlank { r.monthKey },
                         String.format(Locale.ENGLISH, "%.2f", r.amount),
+                        String.format(Locale.ENGLISH, "%.2f", fine),
+                        String.format(Locale.ENGLISH, "%.2f", r.totalPayable()),
                         String.format(Locale.ENGLISH, "%.2f", r.paidAmount),
                         r.status,
                         r.paymentMethod,
                         r.transactionId,
                         r.receiptNumber,
+                        r.rejectionReason,
                         dateStr,
                         r.notes
                     )
                 )
             }
             add(emptyList())
-            val totalPaid = records.filter { it.status == "PAID" }.sumOf { if (it.paidAmount > 0) it.paidAmount else it.amount }
-            val totalDue = records.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
-            add(listOf("Summary", "Total Collected:", String.format(Locale.ENGLISH, "%.2f", totalPaid), "Total Due:", String.format(Locale.ENGLISH, "%.2f", totalDue)))
+            val totalPaid = records.filter { it.isPaidStatus() }.sumOf { it.collectedAmount() }
+            val totalDue = records.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.totalPayable() }
+            val totalFines = records.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.effectiveFine() }
+            add(
+                listOf(
+                    "Summary",
+                    "Total Collected:",
+                    String.format(Locale.ENGLISH, "%.2f", totalPaid),
+                    "Total Due:",
+                    String.format(Locale.ENGLISH, "%.2f", totalDue),
+                    "Fines Due:",
+                    String.format(Locale.ENGLISH, "%.2f", totalFines)
+                )
+            )
         }
         writeSimpleXlsx(
             context = context,
@@ -81,12 +105,16 @@ object ExcelGenerator {
         entries: List<AreaCollectionEntry>
     ): Result<File> = runCatching {
         val campaignMap = campaigns.associateBy { it.id }
+        val paidContributors = entries.count { it.amount > 0.0 }
+        val zeroEntries = entries.count { it.amount == 0.0 }
         val rows = buildList {
             add(listOf("Om Shiva — Area Chanda Collection Report", "Generated: ${dateFmt.format(Date())}"))
             add(
                 listOf(
                     "Total Campaigns: ${campaigns.size}",
                     "Total Entries: ${entries.size}",
+                    "Paid Contributors: $paidContributors",
+                    "Zero Entries: $zeroEntries",
                     "Total Collected: ${String.format(Locale.ENGLISH, "%.2f", entries.sumOf { it.amount })}"
                 )
             )

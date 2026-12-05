@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.localization.LocalAppStrings
@@ -65,6 +67,7 @@ import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.SaffronPrimary
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarningAmber
 import com.example.util.ExcelGenerator
 import com.example.util.PdfGenerator
 import com.example.viewmodel.OmShivaViewModel
@@ -85,14 +88,27 @@ fun AreaCollectionScreen(
         access.has(OrgPermission.APPROVE_TRANSACTIONS)
 
     var selectedCampaignId by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var editingCampaign by remember { mutableStateOf<AreaCampaign?>(null) }
     var editingEntry by remember { mutableStateOf<AreaCollectionEntry?>(null) }
     var deletingCampaign by remember { mutableStateOf<AreaCampaign?>(null) }
     var deletingEntry by remember { mutableStateOf<AreaCollectionEntry?>(null) }
 
-    val filteredEntries = remember(entries, selectedCampaignId) {
-        if (selectedCampaignId.isNullOrBlank()) entries else entries.filter { it.campaignId == selectedCampaignId }
+    val filteredEntries = remember(entries, selectedCampaignId, searchQuery) {
+        entries.filter { e ->
+            val matchesCampaign = selectedCampaignId.isNullOrBlank() || e.campaignId == selectedCampaignId
+            val matchesQuery = searchQuery.isBlank() ||
+                e.donorName.contains(searchQuery, ignoreCase = true) ||
+                e.areaName.contains(searchQuery, ignoreCase = true) ||
+                e.houseOrShop.contains(searchQuery, ignoreCase = true) ||
+                e.phone.contains(searchQuery, ignoreCase = true) ||
+                e.notes.contains(searchQuery, ignoreCase = true)
+            matchesCampaign && matchesQuery
+        }
     }
+
+    val paidContributorsCount = remember(entries) { entries.count { it.amount > 0.0 } }
+    val zeroEntriesCount = remember(entries) { entries.count { it.amount == 0.0 } }
 
     Scaffold(
         containerColor = IvoryBackground,
@@ -151,25 +167,38 @@ fun AreaCollectionScreen(
         ) {
             item {
                 val totalCollected = campaigns.sumOf { it.collectedAmount }
-                val totalEntriesCount = campaigns.sumOf { it.entryCount }
                 OmCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("এলাকাভিত্তিক চাঁদা সংগ্রহ ড্যাশবোর্ড", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column {
-                                Text("মোট এলাকার চাঁদা", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                Text("মোট সংগ্রহ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 Text(formatCurrency(totalCollected), style = MaterialTheme.typography.headlineSmall, color = SuccessGreen, fontWeight = FontWeight.Bold)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("এলাকা / এন্ট্রি", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                Text("${campaigns.size} এলাকা • $totalEntriesCount জন", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
+                                Text("মোট এলাকা", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                Text("${campaigns.size} টি", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
                             }
                         }
                         if (canManageArea) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "টাকা প্রদানকারী: $paidContributorsCount জন",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SuccessGreen,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "শূন্য টাকা এন্ট্রি: $zeroEntriesCount টি",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = WarningAmber,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(
                                     onClick = { editingCampaign = AreaCampaign() },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null)
@@ -182,7 +211,7 @@ fun AreaCollectionScreen(
                                             val camp = campaigns.firstOrNull { it.id == selectedCampaignId } ?: campaigns.first()
                                             editingEntry = AreaCollectionEntry(campaignId = camp.id, areaName = camp.areaName)
                                         },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("add_area_entry_btn")
                                     ) {
                                         Text("+ চাঁদা এন্ট্রি")
                                     }
@@ -252,6 +281,16 @@ fun AreaCollectionScreen(
 
             if (canManageArea) {
                 item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("দাতা, এলাকা, বাড়ি/দোকান বা ফোন খুঁজুন...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("area_entry_search")
+                    )
+                }
+                item {
                     Text(
                         "সংগ্রহের বিস্তারিত তালিকা (${filteredEntries.size})",
                         style = MaterialTheme.typography.titleMedium,
@@ -262,11 +301,16 @@ fun AreaCollectionScreen(
                     item { EmptyStateView("কোনো এলাকার চাঁদা এন্ট্রি নেই।") }
                 } else {
                     items(filteredEntries, key = { it.id }) { entry ->
+                        val isZero = entry.amount == 0.0
                         OmCard {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(entry.donorName, style = MaterialTheme.typography.titleMedium)
-                                    Text(formatCurrency(entry.amount), style = MaterialTheme.typography.titleMedium, color = SuccessGreen, fontWeight = FontWeight.Bold)
+                                    Text(entry.donorName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    if (isZero) {
+                                        StatusPill("৳0.00 (শূন্য টাকা)", "PENDING")
+                                    } else {
+                                        Text(formatCurrency(entry.amount), style = MaterialTheme.typography.titleMedium, color = SuccessGreen, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                                 Text(
                                     "${entry.areaName} • ${entry.houseOrShop.ifBlank { "-" }} • ${entry.phone.ifBlank { "-" }}",
@@ -278,6 +322,9 @@ fun AreaCollectionScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = RoyalBlueAccent
                                 )
+                                if (entry.notes.isNotBlank()) {
+                                    Text(entry.notes, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                }
                                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                     IconButton(onClick = { editingEntry = entry }) {
                                         Icon(Icons.Default.Edit, contentDescription = strings.edit, tint = RoyalBlueAccent)
@@ -349,7 +396,13 @@ fun AreaCollectionScreen(
         var donor by remember { mutableStateOf(e.donorName) }
         var phone by remember { mutableStateOf(e.phone) }
         var house by remember { mutableStateOf(e.houseOrShop) }
-        var amount by remember { mutableStateOf(if (e.amount > 0) e.amount.toInt().toString() else "") }
+        var amount by remember {
+            mutableStateOf(
+                if (e.id.isBlank()) "0"
+                else if (e.amount % 1.0 == 0.0) e.amount.toInt().toString()
+                else e.amount.toString()
+            )
+        }
         var method by remember { mutableStateOf(e.paymentMethod.ifBlank { "CASH" }) }
         var notes by remember { mutableStateOf(e.notes) }
 
@@ -373,12 +426,18 @@ fun AreaCollectionScreen(
                             }
                         }
                     }
-                    OutlinedTextField(donor, { donor = it }, label = { Text("দাতার নাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(amount, { amount = it }, label = { Text("পরিমাণ (৳) *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(donor, { donor = it }, label = { Text("দাতার নাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("area_donor_input"))
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = it },
+                        label = { Text("পরিমাণ (৳) — ০ টাকাও অনুমোদিত *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("area_amount_input")
+                    )
                     OutlinedTextField(house, { house = it }, label = { Text("বাড়ি / দোকান / পাড়া") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(phone, { phone = it }, label = { Text("ফোন নম্বর") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("CASH", "BKASH", "NAGAD", "BANK", "OTHER")) { m ->
+                        items(listOf("CASH", "BKASH", "QR", "OTHER")) { m ->
                             FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) })
                         }
                     }
@@ -386,9 +445,9 @@ fun AreaCollectionScreen(
                 }
             },
             confirmButton = {
-                val amt = amount.toDoubleOrNull() ?: 0.0
+                val amt = amount.trim().ifBlank { "0" }.toDoubleOrNull()
                 Button(
-                    enabled = donor.trim().length >= 2 && amt > 0.0 && areaName.isNotBlank(),
+                    enabled = donor.trim().length >= 2 && amt != null && amt >= 0.0 && areaName.isNotBlank(),
                     onClick = {
                         vm.saveAreaCollectionEntry(
                             e.copy(
@@ -397,13 +456,14 @@ fun AreaCollectionScreen(
                                 donorName = donor,
                                 phone = phone,
                                 houseOrShop = house,
-                                amount = amt,
+                                amount = amt ?: 0.0,
                                 paymentMethod = method,
                                 notes = notes
                             )
                         )
                         editingEntry = null
-                    }
+                    },
+                    modifier = Modifier.testTag("area_entry_save_btn")
                 ) { Text(strings.save) }
             },
             dismissButton = { TextButton(onClick = { editingEntry = null }) { Text(strings.cancel) } }

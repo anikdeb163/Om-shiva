@@ -14,17 +14,27 @@ data class ParsedMemberQr(
 
 object QrCodeUtils {
     fun buildMemberQrPayload(memberId: String, membershipNumber: String, qrToken: String): String {
-        return "OMSHIVA|MEMBER|$memberId|$membershipNumber|$qrToken"
+        val safeId = memberId.trim()
+        val safeNo = membershipNumber.trim()
+        val safeToken = qrToken.trim()
+        return "OMSHIVA|MEMBER|$safeId|$safeNo|$safeToken"
     }
 
     fun parseMemberQrPayload(raw: String): ParsedMemberQr? {
-        val parts = raw.trim().split("|")
-        if (parts.size < 5 || parts[0] != "OMSHIVA" || parts[1] != "MEMBER") return null
-        val memberId = parts[2]
-        val membershipNumber = parts[3]
-        val qrToken = parts[4]
-        if (memberId.isBlank() || membershipNumber.isBlank()) return null
-        return ParsedMemberQr(memberId, membershipNumber, qrToken)
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+        val parts = trimmed.split("|")
+        if (parts.size >= 4 && parts[0] == "OMSHIVA" && parts[1] == "MEMBER") {
+            val memberId = parts.getOrNull(2)?.trim().orEmpty()
+            val membershipNumber = parts.getOrNull(3)?.trim().orEmpty()
+            val qrToken = parts.getOrNull(4)?.trim().orEmpty()
+            if (memberId.isBlank() && membershipNumber.isBlank()) return null
+            return ParsedMemberQr(memberId, membershipNumber, qrToken)
+        }
+        if (trimmed.startsWith("OS-", ignoreCase = true) && trimmed.length >= 5) {
+            return ParsedMemberQr(memberId = "", membershipNumber = trimmed.uppercase(), qrToken = "")
+        }
+        return null
     }
 
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap {
@@ -33,7 +43,7 @@ object QrCodeUtils {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         for (x in 0 until sizePx) {
             for (y in 0 until sizePx) {
-                bitmap.setPixel(x, y, if (bitMatrix[x, y]) Color.parseColor("#153A75") else Color.WHITE)
+                bitmap.setPixel(x, y, if (bitMatrix[x, y]) Color.parseColor("#132D61") else Color.WHITE)
             }
         }
         return bitmap

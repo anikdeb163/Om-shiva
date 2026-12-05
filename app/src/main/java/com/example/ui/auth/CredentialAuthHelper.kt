@@ -112,6 +112,42 @@ object CredentialAuthHelper {
         }
     }
 
+    fun obtainGoogleAuthCredential(
+        context: Context,
+        credentialManager: CredentialManager,
+        scope: CoroutineScope,
+        onCredentialReady: (com.google.firebase.auth.AuthCredential) -> Unit,
+        onAuthError: (String) -> Unit,
+        onAuthCancelled: () -> Unit = {}
+    ) {
+        val clientId = resolveWebClientId(context)
+        if (clientId == null) {
+            onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+            return
+        }
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+        scope.launch {
+            try {
+                val cred = credentialManager.getCredential(context as Activity, request).credential
+                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                    onCredentialReady(GoogleAuthProvider.getCredential(token, null))
+                } else {
+                    onAuthError("Unexpected credential type")
+                }
+            } catch (e: GetCredentialCancellationException) {
+                Log.w(TAG, "Google Credential flow cancelled: ${e.message}", e)
+                onAuthCancelled()
+            } catch (e: Exception) {
+                Log.e(TAG, "Google Credential failed", e)
+                onAuthError(PhoneAuthHelper.mapFirebaseAuthError(e))
+            }
+        }
+    }
+
     fun signOut(
         credentialManager: CredentialManager,
         scope: CoroutineScope,
@@ -131,3 +167,4 @@ object CredentialAuthHelper {
         }
     }
 }
+

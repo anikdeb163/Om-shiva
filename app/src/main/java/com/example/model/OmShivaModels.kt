@@ -114,6 +114,9 @@ data class UserAccount(
     val role: String = OrgRole.GENERAL_MEMBER.code,
     val accountStatus: String = "ACTIVE",
     val approvalStatus: String = "PENDING",
+    val registrationCompleted: Boolean = false,
+    val rejectionReason: String = "",
+    val authProviders: List<String> = emptyList(),
     val preferredLanguage: String = "bn",
     val notificationsEnabled: Boolean = true,
     val fcmToken: String = "",
@@ -140,13 +143,39 @@ data class MemberProfile(
     val occupation: String = "",
     val joiningDate: String = "",
     val photoUrl: String = "",
+    val documentType: String = "NID",
+    val documentNumber: String = "",
+    val documentImageUrl: String = "",
     val status: String = "INACTIVE",
     val approvalStatus: String = "PENDING",
+    val rejectionReason: String = "",
     val category: String = "GENERAL",
     val emergencyContact: String = "",
     val qrToken: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PublicMemberProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val membershipNumber: String = "",
+    val fullName: String = "",
+    val bloodGroup: String = "O+",
+    val photoUrl: String = "",
+    val category: String = "GENERAL",
+    val status: String = "ACTIVE",
+    val approvalStatus: String = "APPROVED",
+    val joiningDate: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class VerifiedMemberCardResult(
+    val publicProfile: PublicMemberProfile,
+    val privateProfile: MemberProfile? = null
 )
 
 @Keep
@@ -514,11 +543,16 @@ data class AppConfigDoc(
     val githubRepo: String = "",
     val totalMembers: Long = 0L,
     val activeMembers: Long = 0L,
+    val approvedMembers: Long = 0L,
+    val pendingMembers: Long = 0L,
+    val rejectedMembers: Long = 0L,
+    val pendingPaymentsCount: Long = 0L,
     val totalDonations: Double = 0.0,
     val totalIncome: Double = 0.0,
     val totalExpenses: Double = 0.0,
     val totalMonthlyChanda: Double = 0.0,
     val totalMonthlyDue: Double = 0.0,
+    val totalFinesDue: Double = 0.0,
     val totalAreaCollection: Double = 0.0,
     val availableFunds: Double = 0.0,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -530,6 +564,8 @@ data class PaymentSettingsDoc(
     @DocumentId val id: String = "payment_settings",
     val configType: String = "PAYMENT_SETTINGS",
     val defaultMonthlyChanda: Double = 200.0,
+    val installmentDueDay: Int = 10,
+    val fineAmountPerInstallment: Double = 10.0,
     val bankName: String = "",
     val bankAccountName: String = "",
     val bankAccountNumber: String = "",
@@ -556,9 +592,17 @@ data class MonthlyChandaRecord(
     val monthLabel: String = "",
     val amount: Double = 0.0,
     val paidAmount: Double = 0.0,
+    val fineAmount: Double = 0.0,
+    val fineApplied: Boolean = false,
+    val fineWaived: Boolean = false,
+    val fineWaiveReason: String = "",
+    val fineWaivedByUid: String = "",
+    val dueDateMillis: Long = 0L,
     val status: String = "DUE",
     val paymentMethod: String = "",
     val transactionId: String = "",
+    val screenshotUrl: String = "",
+    val rejectionReason: String = "",
     val receiptNumber: String = "",
     val notes: String = "",
     val paidAtMillis: Long = 0L,
@@ -567,6 +611,18 @@ data class MonthlyChandaRecord(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+fun MonthlyChandaRecord.isPaidStatus(): Boolean = status == "PAID" || status == "APPROVED"
+
+fun MonthlyChandaRecord.isPendingVerification(): Boolean = status == "PENDING" || status == "PENDING_VERIFICATION"
+
+fun MonthlyChandaRecord.isUnpaidDue(): Boolean = status == "DUE" || status == "OVERDUE" || status == "REJECTED"
+
+fun MonthlyChandaRecord.effectiveFine(): Double = if (fineWaived) 0.0 else fineAmount.coerceAtLeast(0.0)
+
+fun MonthlyChandaRecord.totalPayable(): Double = (amount + effectiveFine()).coerceAtLeast(0.0)
+
+fun MonthlyChandaRecord.collectedAmount(): Double = if (paidAmount > 0.0) paidAmount else (amount + effectiveFine())
 
 @Keep
 @IgnoreExtraProperties

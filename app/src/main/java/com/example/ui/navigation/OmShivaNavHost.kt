@@ -70,11 +70,17 @@ import com.example.R
 import com.example.data.CommunityAndOpsRepository
 import com.example.data.CoreOrgRepository
 import com.example.data.FinanceAndEventsRepository
+import com.example.data.MonthlyChandaRepository
 import com.example.data.PreferencesManager
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
 import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.CredentialAuthHelper
+import com.example.ui.auth.PendingApprovalScreen
+import com.example.ui.auth.RegistrationSubmissionScreen
+import com.example.ui.auth.RejectedAccountScreen
+import com.example.ui.auth.SuspendedAccountScreen
 import com.example.ui.screens.AdminControlPanelScreen
 import com.example.ui.screens.AppUpdatesScreen
 import com.example.ui.screens.AreaCollectionScreen
@@ -197,10 +203,16 @@ fun OmShivaAppRoot() {
                             val db = provideConfiguredFirestore(app)
                             val coreRepo = CoreOrgRepository(db)
                             val financeRepo = FinanceAndEventsRepository(db, coreRepo)
+                            val monthlyChandaRepo = MonthlyChandaRepository(
+                                db = db,
+                                coreRepo = coreRepo,
+                                onFinancialsChanged = { financeRepo.recalculateVerifiedFinancials() }
+                            )
                             val communityRepo = CommunityAndOpsRepository(db, app, coreRepo)
                             OmShivaViewModel(
                                 coreRepo = coreRepo,
                                 financeRepo = financeRepo,
+                                monthlyChandaRepo = monthlyChandaRepo,
                                 communityRepo = communityRepo,
                                 prefs = prefs,
                                 currentUserId = user.uid
@@ -208,8 +220,98 @@ fun OmShivaAppRoot() {
                         }
                     }
                 )
-                OmShivaAuthenticatedShell(vm = vm, isOffline = isOffline)
+                OmShivaGatedEntry(vm = vm, isOffline = isOffline)
             }
+        }
+    }
+}
+
+@Composable
+private fun OmShivaGatedEntry(
+    vm: OmShivaViewModel,
+    isOffline: Boolean
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember { androidx.credentials.CredentialManager.create(context) }
+
+    val access by vm.accessContext.collectAsState()
+    val userAccount by vm.currentUserAccount.collectAsState()
+    val membersState by vm.membersState.collectAsState()
+    val isBusy by vm.isBusy.collectAsState()
+    val actionMessage by vm.actionMessage.collectAsState()
+    var editingRejectedForm by remember(userAccount?.userId, userAccount?.approvalStatus) { mutableStateOf(false) }
+
+    val ownMember = (membersState as? com.example.viewmodel.UiState.Success)
+        ?.data?.firstOrNull { it.userId == vm.currentUserId }
+
+    val signOutAction: () -> Unit = {
+        CredentialAuthHelper.signOut(credentialManager = credentialManager, scope = scope)
+    }
+
+    when {
+        access.isSuperAdmin || access.isApprovedMemberAccess -> {
+            OmShivaAuthenticatedShell(vm = vm, isOffline = isOffline)
+        }
+        userAccount == null -> {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(IvoryBackground),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        }
+        userAccount?.accountStatus == "SUSPENDED" -> {
+            SuspendedAccountScreen(
+                userAccount = userAccount!!,
+                reason = userAccount?.rejectionReason.orEmpty(),
+                onSignOut = signOutAction
+            )
+        }
+        userAccount?.registrationCompleted == false -> {
+            RegistrationSubmissionScreen(
+                userAccount = userAccount!!,
+                existingMember = ownMember,
+                isBusy = isBusy,
+                errorMessage = actionMessage,
+                isResubmission = false,
+                onSubmit = { m, photoUri, docUri, resub ->
+                    vm.submitRegistration(m, photoUri, docUri, resub)
+                },
+                onSignOut = signOutAction
+            )
+        }
+        userAccount?.approvalStatus == "REJECTED" -> {
+            if (editingRejectedForm) {
+                RegistrationSubmissionScreen(
+                    userAccount = userAccount!!,
+                    existingMember = ownMember,
+                    isBusy = isBusy,
+                    errorMessage = actionMessage,
+                    isResubmission = true,
+                    onSubmit = { m, photoUri, docUri, resub ->
+                        editingRejectedForm = false
+                        vm.submitRegistration(m, photoUri, docUri, resub)
+                    },
+                    onSignOut = signOutAction
+                )
+            } else {
+                RejectedAccountScreen(
+                    userAccount = userAccount!!,
+                    rejectionReason = userAccount?.rejectionReason?.ifBlank { ownMember?.rejectionReason.orEmpty() }.orEmpty(),
+                    onEditAndResubmit = { editingRejectedForm = true },
+                    onSignOut = signOutAction
+                )
+            }
+        }
+        else -> {
+            PendingApprovalScreen(
+                userAccount = userAccount!!,
+                onRefresh = { vm.refreshAccountState() },
+                onSignOut = signOutAction
+            )
         }
     }
 }
@@ -308,24 +410,37 @@ private fun OmShivaAuthenticatedShell(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (showTopLevelChrome && !useRail) {
-                    NavigationBar(
-                        containerColor = CardWhite,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        topLevelTabs.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(tab.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label, maxLines = 1) },
-                                modifier = Modifier.testTag(tab.tag)
-                            )
+                    Column {
+                        androidx.compose.material3.HorizontalDivider(
+                            thickness = 0.8.dp,
+                            color = com.example.ui.theme.SoftGoldBorder.copy(alpha = 0.7f)
+                        )
+                        NavigationBar(
+                            containerColor = CardWhite,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            topLevelTabs.forEach { tab ->
+                                val selected = currentRoute == tab.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTo(tab.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label, maxLines = 1) },
+                                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                        selectedIconColor = com.example.ui.theme.SaffronPrimary,
+                                        selectedTextColor = com.example.ui.theme.SaffronDark,
+                                        indicatorColor = com.example.ui.theme.SaffronContainer,
+                                        unselectedIconColor = com.example.ui.theme.TextSecondary,
+                                        unselectedTextColor = com.example.ui.theme.TextSecondary
+                                    ),
+                                    modifier = Modifier.testTag(tab.tag)
+                                )
+                            }
                         }
                     }
                 }
@@ -353,6 +468,13 @@ private fun OmShivaAuthenticatedShell(
                                     )
                                 },
                                 label = { Text(tab.label, maxLines = 1) },
+                                colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                                    selectedIconColor = com.example.ui.theme.SaffronPrimary,
+                                    selectedTextColor = com.example.ui.theme.SaffronDark,
+                                    indicatorColor = com.example.ui.theme.SaffronContainer,
+                                    unselectedIconColor = com.example.ui.theme.TextSecondary,
+                                    unselectedTextColor = com.example.ui.theme.TextSecondary
+                                ),
                                 modifier = Modifier.testTag(tab.tag)
                             )
                         }

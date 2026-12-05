@@ -5,7 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,23 +15,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -58,7 +69,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +80,20 @@ import androidx.credentials.CredentialManager
 import com.example.config.SuperAdminConfig
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
+import com.example.model.Administrator
 import com.example.model.MemberProfile
 import com.example.model.OrgPermission
 import com.example.model.OrgRole
+import com.example.model.UserAccount
+import com.example.model.collectedAmount
+import com.example.model.isPaidStatus
+import com.example.model.isPendingVerification
+import com.example.model.isUnpaidDue
+import com.example.model.totalPayable
 import com.example.ui.auth.CredentialAuthHelper
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.OmAsyncOrEncodedImage
 import com.example.ui.components.OmCard
 import com.example.ui.components.OmTopBar
 import com.example.ui.components.StatusPill
@@ -80,8 +101,12 @@ import com.example.ui.navigation.Routes
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.IvoryBackground
 import com.example.ui.theme.RoyalBlueAccent
+import com.example.ui.theme.SaffronContainer
+import com.example.ui.theme.SaffronDark
 import com.example.ui.theme.SaffronPrimary
+import com.example.ui.theme.SoftGoldBorder
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmCreamSurface
 import com.example.util.ImageEncodingUtils
 import com.example.viewmodel.OmShivaViewModel
 import com.example.viewmodel.UiState
@@ -106,8 +131,8 @@ fun ProfileScreen(
     val myMember = ((membersState as? UiState.Success)?.data ?: emptyList())
         .firstOrNull { it.userId == vm.currentUserId }
     val myChandas = chandaList.filter { it.memberUid == vm.currentUserId }
-    val myPaid = myChandas.filter { it.status == "PAID" }.sumOf { if (it.paidAmount > 0) it.paidAmount else it.amount }
-    val myDue = myChandas.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
+    val myPaid = myChandas.filter { it.isPaidStatus() }.sumOf { it.collectedAmount() }
+    val myDue = myChandas.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.totalPayable() }
 
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showEditMyProfile by remember { mutableStateOf(false) }
@@ -190,6 +215,10 @@ fun ProfileScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                AccountLinkingCard(vm = vm, access = access)
             }
 
             item {
@@ -294,10 +323,14 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     val logs by vm.activityLogs.collectAsState()
     val backups by vm.backups.collectAsState()
     val orgInfo by vm.orgInfo.collectAsState()
+    val membersState by vm.membersState.collectAsState()
     val lastBackupFile by vm.lastExportedBackupFile.collectAsState()
+    val allMembers = (membersState as? UiState.Success)?.data ?: emptyList()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAssignAdminDialog by remember { mutableStateOf(false) }
+    var adminTargetUid by remember { mutableStateOf("") }
+    var adminTargetName by remember { mutableStateOf("") }
 
     Scaffold(
         containerColor = IvoryBackground,
@@ -311,41 +344,74 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
                     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Roles", maxLines = 1) })
-                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users", maxLines = 1) })
+                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users (${users.count { it.approvalStatus == "PENDING" }})", maxLines = 1) })
                     Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Settings", maxLines = 1) })
                     Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Logs", maxLines = 1) })
                     Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Backups", maxLines = 1) })
                 }
 
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    when (selectedTab) {
-                        0 -> {
-                            if (access.isSuperAdmin) {
-                                item {
-                                    Button(onClick = { showAssignAdminDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                                        Text("+ Assign Administrator & Permissions")
+                if (selectedTab == 1) {
+                    AdminUsersReviewTab(
+                        vm = vm,
+                        access = access,
+                        users = users,
+                        members = allMembers,
+                        modifier = Modifier.fillMaxSize(),
+                        onPromoteToAdmin = { u, m ->
+                            adminTargetUid = u.userId
+                            adminTargetName = m?.fullName?.ifBlank { u.displayName } ?: u.displayName
+                            showAssignAdminDialog = true
+                        }
+                    )
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when (selectedTab) {
+                            0 -> {
+                                if (access.isSuperAdmin) {
+                                    item {
+                                        Button(
+                                            onClick = {
+                                                adminTargetUid = ""
+                                                adminTargetName = ""
+                                                showAssignAdminDialog = true
+                                            },
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("+ সদস্য থেকে অ্যাডমিন নিয়োগ করুন")
+                                        }
                                     }
                                 }
-                            }
-                            if (admins.isEmpty()) {
-                                item { EmptyStateView("No delegated administrators yet.") }
-                            } else {
-                                items(admins, key = { it.id }) { adm ->
-                                    OmCard {
-                                        Column(modifier = Modifier.padding(14.dp)) {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(adm.displayName, style = MaterialTheme.typography.titleMedium)
-                                                StatusPill(adm.role, "GOLD")
-                                            }
-                                            Text("UID: ${adm.userId}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                            Text("Permissions: ${adm.permissions.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
-                                            if (access.isSuperAdmin) {
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                                    IconButton(onClick = { vm.removeAdmin(adm.userId) }) {
-                                                        Icon(Icons.Default.Delete, contentDescription = "Remove Admin", tint = ErrorCrimson)
+                                if (admins.isEmpty()) {
+                                    item { EmptyStateView("No delegated administrators yet.") }
+                                } else {
+                                    items(admins, key = { it.id }) { adm ->
+                                        OmCard {
+                                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(adm.displayName, style = MaterialTheme.typography.titleMedium)
+                                                    StatusPill(adm.role, "GOLD")
+                                                }
+                                                Text("UID: ${adm.userId}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                                Text("Permissions: ${adm.permissions.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
+                                                if (access.isSuperAdmin) {
+                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                        TextButton(onClick = {
+                                                            adminTargetUid = adm.userId
+                                                            adminTargetName = adm.displayName
+                                                            showAssignAdminDialog = true
+                                                        }) {
+                                                            Icon(Icons.Default.Edit, contentDescription = "Edit Admin", modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Edit")
+                                                        }
+                                                        IconButton(onClick = { vm.removeAdmin(adm.userId) }) {
+                                                            Icon(Icons.Default.Delete, contentDescription = "Remove Admin", tint = ErrorCrimson)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -353,27 +419,6 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                     }
                                 }
                             }
-                        }
-                        1 -> {
-                            items(users, key = { it.id }) { u ->
-                                OmCard {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(u.displayName, style = MaterialTheme.typography.titleMedium)
-                                            StatusPill(u.accountStatus, u.accountStatus)
-                                        }
-                                        Text("${u.email} • ${u.role}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                                        Text("UID: ${u.userId}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                        if (access.has(OrgPermission.MANAGE_MEMBERS) && !SuperAdminConfig.isSuperAdmin(u.userId)) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                TextButton(onClick = { vm.updateUserStatus(u.userId, "ACTIVE", "APPROVED") }) { Text("Approve/Activate") }
-                                                TextButton(onClick = { vm.updateUserStatus(u.userId, "SUSPENDED", u.approvalStatus) }) { Text("Suspend") }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         2 -> {
                             item {
                                 var orgName by remember(orgInfo) { mutableStateOf(orgInfo?.organizationName ?: "Om Shiva") }
@@ -398,6 +443,31 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                             onClick = { vm.saveOrgSettings(orgName, phone, email, addr, repo) },
                                             modifier = Modifier.fillMaxWidth()
                                         ) { Text(strings.save) }
+                                    }
+                                }
+                            }
+                            if (access.has(OrgPermission.MANAGE_MEMBERS) || access.has(OrgPermission.APPROVE_MEMBERS)) {
+                                item {
+                                    OmCard(modifier = Modifier.fillMaxWidth()) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text("সদস্য ডিরেক্টরি ও ড্যাশবোর্ড সিঙ্ক", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
+                                            Text(
+                                                "সব সদস্যের সীমিত প্রোফাইল ডিরেক্টরি ও মোট সদস্য সংখ্যা ড্যাশবোর্ডে হালনাগাদ করতে নিচের বাটনে চাপুন।",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextSecondary
+                                            )
+                                            OutlinedButton(
+                                                onClick = { vm.syncDirectoryAndStats() },
+                                                modifier = Modifier.fillMaxWidth().testTag("admin_sync_directory_btn")
+                                            ) {
+                                                Icon(Icons.Default.Sync, contentDescription = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("ডিরেক্টরি ও পরিসংখ্যান সিঙ্ক করুন")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -461,56 +531,253 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             }
         }
     }
+    }
 
     if (showAssignAdminDialog) {
-        var uid by remember { mutableStateOf("") }
-        var name by remember { mutableStateOf("") }
-        var role by remember { mutableStateOf(OrgRole.TREASURER) }
-        val perms = remember { mutableStateListOf<String>().apply { addAll(OrgRole.defaultPermissionsFor(OrgRole.TREASURER)) } }
+        AssignAdminFromMemberDialog(
+            users = users,
+            members = allMembers,
+            existingAdmins = admins,
+            initialTargetUid = adminTargetUid,
+            initialDisplayName = adminTargetName,
+            onDismiss = { showAssignAdminDialog = false },
+            onAssign = { uid, name, role, perms, active ->
+                vm.assignAdminRole(uid, name, role, perms, active)
+                showAssignAdminDialog = false
+            }
+        )
+    }
+}
 
-        AlertDialog(
-            onDismissRequest = { showAssignAdminDialog = false },
-            title = { Text("Assign Admin Role") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(uid, { uid = it }, label = { Text("User Firebase UID *") }, singleLine = true)
-                    OutlinedTextField(name, { name = it }, label = { Text("Display Name *") }, singleLine = true)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(OrgRole.entries.filter { it != OrgRole.SUPER_ADMIN && it != OrgRole.GENERAL_MEMBER }) { r ->
-                            FilterChip(
-                                selected = role == r,
+private data class AdminCandidateOption(
+    val uid: String,
+    val name: String,
+    val subtitle: String,
+    val photoUrl: String
+)
+
+@Composable
+internal fun AssignAdminFromMemberDialog(
+    users: List<UserAccount>,
+    members: List<MemberProfile>,
+    existingAdmins: List<Administrator>,
+    initialTargetUid: String = "",
+    initialDisplayName: String = "",
+    onDismiss: () -> Unit,
+    onAssign: (uid: String, displayName: String, role: OrgRole, permissions: List<String>, active: Boolean) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val existingAdminMap = remember(existingAdmins) { existingAdmins.associateBy { it.userId.ifBlank { it.id } } }
+
+    val candidates = remember(users, members) {
+        val map = linkedMapOf<String, AdminCandidateOption>()
+        members.filter { it.userId.isNotBlank() && !SuperAdminConfig.isSuperAdmin(it.userId) && it.approvalStatus == "APPROVED" }
+            .forEach { m ->
+                map[m.userId] = AdminCandidateOption(
+                    uid = m.userId,
+                    name = m.fullName.ifBlank { "Member" },
+                    subtitle = listOfNotNull(m.membershipNumber.takeIf { it.isNotBlank() }, m.phone.takeIf { it.isNotBlank() }).joinToString(" • "),
+                    photoUrl = m.photoUrl
+                )
+            }
+        users.forEach { u ->
+            val uid = u.userId.ifBlank { u.id }
+            if (uid.isNotBlank() && !SuperAdminConfig.isSuperAdmin(uid) && u.approvalStatus == "APPROVED" && u.accountStatus == "ACTIVE" && !map.containsKey(uid)) {
+                map[uid] = AdminCandidateOption(
+                    uid = uid,
+                    name = u.displayName.ifBlank { u.email.ifBlank { "Member" } },
+                    subtitle = listOfNotNull(u.email.takeIf { it.isNotBlank() }, u.phone.takeIf { it.isNotBlank() }).joinToString(" • "),
+                    photoUrl = u.photoUrl
+                )
+            }
+        }
+        map.values.sortedBy { it.name }
+    }
+
+    var memberSearch by remember { mutableStateOf("") }
+    var useManualUid by remember(initialTargetUid, candidates.isEmpty()) { mutableStateOf(candidates.isEmpty() && initialTargetUid.isBlank()) }
+    var uid by remember(initialTargetUid) { mutableStateOf(initialTargetUid) }
+    var name by remember(initialDisplayName) { mutableStateOf(initialDisplayName) }
+
+    val initialExisting = existingAdminMap[initialTargetUid]
+    var role by remember(initialTargetUid) {
+        val r = initialExisting?.let { OrgRole.fromCode(it.role) } ?: OrgRole.TREASURER
+        mutableStateOf(if (r == OrgRole.SUPER_ADMIN || r == OrgRole.GENERAL_MEMBER) OrgRole.TREASURER else r)
+    }
+    val perms = remember(initialTargetUid) {
+        mutableStateListOf<String>().apply {
+            addAll(initialExisting?.permissions ?: OrgRole.defaultPermissionsFor(role))
+        }
+    }
+
+    val filteredCandidates = remember(candidates, memberSearch) {
+        if (memberSearch.isBlank()) candidates
+        else candidates.filter {
+            it.name.contains(memberSearch, ignoreCase = true) ||
+                it.subtitle.contains(memberSearch, ignoreCase = true) ||
+                it.uid.contains(memberSearch, ignoreCase = true)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("সদস্য থেকে অ্যাডমিন নিয়োগ") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = SaffronContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, SoftGoldBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "সকল অ্যাডমিনের ক্ষমতা সুপার অ্যাডমিনের চেয়ে কম থাকবে — অ্যাডমিন নিয়োগ বা বাতিল করার অধিকার শুধু সুপার অ্যাডমিনের।",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SaffronDark,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                if (candidates.isNotEmpty() && !useManualUid) {
+                    OutlinedTextField(
+                        value = memberSearch,
+                        onValueChange = { memberSearch = it },
+                        label = { Text("সদস্য খুঁজুন (নাম / আইডি / ফোন)") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        filteredCandidates.take(6).forEach { c ->
+                            val isSelected = uid == c.uid
+                            val alreadyAdmin = existingAdminMap[c.uid]
+                            Surface(
                                 onClick = {
-                                    role = r
-                                    perms.clear()
-                                    perms.addAll(OrgRole.defaultPermissionsFor(r))
+                                    uid = c.uid
+                                    name = c.name
+                                    val ex = existingAdminMap[c.uid]
+                                    if (ex != null) {
+                                        val r = OrgRole.fromCode(ex.role)
+                                        if (r != OrgRole.SUPER_ADMIN && r != OrgRole.GENERAL_MEMBER) {
+                                            role = r
+                                        }
+                                        perms.clear()
+                                        perms.addAll(ex.permissions)
+                                    }
                                 },
-                                label = { Text(r.titleEn) }
-                            )
-                        }
-                    }
-                    Text("Permissions", style = MaterialTheme.typography.labelSmall)
-                    OrgPermission.entries.forEach { p ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = perms.contains(p.code),
-                                onCheckedChange = { checked ->
-                                    if (checked) perms.add(p.code) else perms.remove(p.code)
+                                color = if (isSelected) WarmCreamSurface else Color.White,
+                                border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) SaffronPrimary else SoftGoldBorder),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (c.photoUrl.isNotBlank()) {
+                                        OmAsyncOrEncodedImage(
+                                            source = c.photoUrl,
+                                            contentDescription = c.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(36.dp).clip(CircleShape)
+                                        )
+                                    } else {
+                                        Surface(color = WarmCreamSurface, shape = CircleShape, modifier = Modifier.size(36.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text(c.subtitle.ifBlank { c.uid.take(12) }, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                        if (alreadyAdmin != null) {
+                                            Text("বর্তমানে অ্যাডমিন: ${alreadyAdmin.role}", style = MaterialTheme.typography.labelSmall, color = SaffronPrimary)
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SaffronPrimary)
+                                    }
                                 }
-                            )
-                            Text(p.labelEn, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                Button(enabled = uid.isNotBlank() && name.isNotBlank(), onClick = {
-                    vm.assignAdminRole(uid.trim(), name.trim(), role, perms.toList(), true)
-                    showAssignAdminDialog = false
-                }) { Text(strings.save) }
-            },
-            dismissButton = { TextButton(onClick = { showAssignAdminDialog = false }) { Text(strings.cancel) } }
-        )
-    }
+
+                TextButton(
+                    onClick = { useManualUid = !useManualUid },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(if (useManualUid) "সদস্য তালিকা থেকে বাছাই করুন" else "ম্যানুয়াল UID ব্যবহার করুন")
+                }
+
+                if (useManualUid || uid.isNotBlank()) {
+                    OutlinedTextField(
+                        value = uid,
+                        onValueChange = { uid = it },
+                        label = { Text("User Firebase UID *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Display Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Text("অ্যাডমিন পদবী (Role)", style = MaterialTheme.typography.labelSmall)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(OrgRole.entries.filter { it != OrgRole.SUPER_ADMIN && it != OrgRole.GENERAL_MEMBER }) { r ->
+                        FilterChip(
+                            selected = role == r,
+                            onClick = {
+                                role = r
+                                perms.clear()
+                                perms.addAll(OrgRole.defaultPermissionsFor(r))
+                            },
+                            label = { Text("${r.titleBn} (${r.titleEn})") }
+                        )
+                    }
+                }
+                Text("অনুমোদিত ক্ষমতা (Permissions)", style = MaterialTheme.typography.labelSmall)
+                OrgPermission.entries.forEach { p ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = perms.contains(p.code),
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    if (!perms.contains(p.code)) perms.add(p.code)
+                                } else {
+                                    perms.remove(p.code)
+                                }
+                            }
+                        )
+                        Text("${p.labelBn} (${p.labelEn})", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = uid.isNotBlank() && name.isNotBlank() && !SuperAdminConfig.isSuperAdmin(uid.trim()),
+                onClick = {
+                    onAssign(uid.trim(), name.trim(), role, perms.toList(), true)
+                }
+            ) { Text(strings.save) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
+    )
 }
 
 @Composable

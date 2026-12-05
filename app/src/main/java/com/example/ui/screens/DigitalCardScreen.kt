@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,14 +25,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FlipToBack
+import androidx.compose.material.icons.filled.FlipToFront
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,26 +61,39 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.localization.LocalAppStrings
 import com.example.model.MemberProfile
 import com.example.model.OrgPermission
+import com.example.model.VerifiedMemberCardResult
+import com.example.model.collectedAmount
+import com.example.model.isPaidStatus
+import com.example.model.isPendingVerification
+import com.example.model.isUnpaidDue
+import com.example.model.totalPayable
 import com.example.ui.components.OmAsyncOrEncodedImage
 import com.example.ui.components.OmCard
 import com.example.ui.components.OmTopBar
 import com.example.ui.components.QrScannerPanel
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatCurrency
+import com.example.ui.theme.ErrorCrimson
+import com.example.ui.theme.ErrorCrimsonBg
 import com.example.ui.theme.IvoryBackground
 import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.SacredGold
 import com.example.ui.theme.SacredGoldLight
 import com.example.ui.theme.SaffronPrimary
+import com.example.ui.theme.SoftGoldBorder
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.SuccessGreenBg
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmCreamSurface
 import com.example.util.PdfGenerator
 import com.example.util.QrCodeUtils
 import com.example.viewmodel.OmShivaViewModel
@@ -84,23 +111,52 @@ fun DigitalCardScreen(
     val access by vm.accessContext.collectAsState()
     val membersState by vm.membersState.collectAsState()
     val chandaList by vm.monthlyChandaList.collectAsState()
+    val isBusy by vm.isBusy.collectAsState()
 
     val myMember = ((membersState as? UiState.Success)?.data ?: emptyList())
         .firstOrNull { it.userId == vm.currentUserId }
     val myChandas = chandaList.filter { it.memberUid == vm.currentUserId }
-    val myPaid = myChandas.filter { it.status == "PAID" }.sumOf { if (it.paidAmount > 0) it.paidAmount else it.amount }
-    val myDue = myChandas.filter { it.status == "DUE" || it.status == "PENDING_VERIFICATION" }.sumOf { it.amount }
+    val myPaid = myChandas.filter { it.isPaidStatus() }.sumOf { it.collectedAmount() }
+    val myDue = myChandas.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.totalPayable() }
 
     var showScanner by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
-    var verifiedResult by remember { mutableStateOf<MemberProfile?>(null) }
+    var manualLookupId by remember { mutableStateOf("") }
+    var verifiedResult by remember { mutableStateOf<VerifiedMemberCardResult?>(null) }
     var scanStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
 
-    val canSeePrivateDetails = access.has(OrgPermission.MANAGE_MEMBERS) || access.has(OrgPermission.APPROVE_MEMBERS)
+    val quickPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            vm.updateMyCardPhoto(myMember, uri)
+        }
+    }
+
+    fun runVerification(memberId: String, membershipNo: String, qrToken: String) {
+        scope.launch {
+            isVerifying = true
+            val res = vm.verifyMemberQr(memberId, membershipNo, qrToken)
+            isVerifying = false
+            res.onSuccess { found ->
+                if (found != null) {
+                    verifiedResult = found
+                    scanStatusMessage = "যাচাইকৃত সদস্য (Verified Member)"
+                } else {
+                    verifiedResult = null
+                    scanStatusMessage = "সদস্য কার্ড যাচাই করা যায়নি বা অনুমোদিত নয়।"
+                }
+            }.onFailure { err ->
+                verifiedResult = null
+                scanStatusMessage = err.localizedMessage ?: "QR যাচাই ব্যর্থ হয়েছে।"
+            }
+        }
+    }
 
     Scaffold(
         containerColor = IvoryBackground,
-        topBar = { OmTopBar(title = strings.digitalIdCard, onBack = onBack) }
+        topBar = { OmTopBar(title = strings.digitalIdCard, subtitle = "Smart NID সাইজ (85.6mm × 54mm)", onBack = onBack) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -115,74 +171,179 @@ fun DigitalCardScreen(
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(access.userAccount?.displayName?.ifBlank { "সম্মানিত সদস্য" } ?: "সম্মানিত সদস্য", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "আপনার ডিজিটাল আইডি কার্ড পেতে নিচের বাটনে ক্লিক করে আপনার সদস্য প্রোফাইল তথ্য (নাম, ফোন, রক্তের গ্রুপ, ছবি) সংরক্ষণ করুন।",
+                            "আপনার স্মার্ট NID সাইজের ডিজিটাল সদস্য কার্ড পেতে প্রোফাইল তথ্য ও ছবি সংরক্ষণ করুন।",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
                         )
-                        Button(
-                            onClick = { showEditProfileDialog = true },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(strings.updateMyProfile)
+                            OutlinedButton(
+                                enabled = !isBusy,
+                                onClick = { quickPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ছবি আপলোড")
+                            }
+                            Button(
+                                onClick = { showEditProfileDialog = true },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.updateMyProfile)
+                            }
                         }
                     }
                 }
             } else {
-                // Live Digital Membership ID Card (shows live preview even while PENDING, QR activates on APPROVED)
                 DigitalIdCardView(
                     member = myMember,
                     myPaidTotal = myPaid,
                     myDueTotal = myDue
                 )
 
-                Button(
-                    onClick = { showEditProfileDialog = true },
+                // Quick 1-tap photo upload & profile update row
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = RoyalBlueAccent)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.updateMyProfile)
+                    OutlinedButton(
+                        enabled = !isBusy,
+                        onClick = { quickPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("card_quick_photo_btn")
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp), tint = SaffronPrimary)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (myMember.photoUrl.isBlank()) "ছবি যুক্ত করুন" else "ছবি পরিবর্তন")
+                    }
+                    Button(
+                        onClick = { showEditProfileDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("card_edit_profile_btn"),
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalBlueAccent)
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("তথ্য আপডেট")
+                    }
                 }
 
                 if (myMember.approvalStatus == "APPROVED") {
-                    Button(
-                        onClick = {
-                            val res = PdfGenerator.exportMembershipCardPdf(context, myMember)
-                            res.onSuccess { PdfGenerator.sharePdf(context, it) }
-                                .onFailure { vm.showMessage("Export failed: ${it.localizedMessage}") }
-                        },
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download / Share Card PDF")
+                        Button(
+                            onClick = {
+                                PdfGenerator.printMembershipCard(context, myMember)
+                                    .onFailure { vm.showMessage("Print failed: ${it.localizedMessage}") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("card_print_btn"),
+                            colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("প্রিন্ট করুন (NID)")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                PdfGenerator.exportMembershipCardPdf(context, myMember)
+                                    .onSuccess { PdfGenerator.sharePdf(context, it) }
+                                    .onFailure { vm.showMessage("Export failed: ${it.localizedMessage}") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("card_pdf_btn")
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp), tint = RoyalBlueAccent)
+                            Spacer(Modifier.width(6.dp))
+                            Text("PDF শেয়ার")
+                        }
                     }
                 } else {
-                    Text(
-                        "আপনার প্রোফাইল তথ্য সংরক্ষিত আছে। অ্যাডমিন অনুমোদনের সাথে সাথে অফিসিয়াল QR ভেরিফিকেশন ও PDF কার্ড সক্রিয় হবে।",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
+                    Surface(
+                        color = WarmCreamSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SoftGoldBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "আপনার প্রোফাইল তথ্য সংরক্ষিত আছে। অ্যাডমিন অনুমোদনের সাথে সাথে অফিসিয়াল QR ভেরিফিকেশন ও NID প্রিন্ট/PDF সক্রিয় হবে।",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
                 }
             }
 
-            // QR Verification Section
-            OutlinedButton(
-                onClick = {
-                    verifiedResult = null
-                    scanStatusMessage = null
-                    showScanner = !showScanner
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(strings.scanQr)
+            // QR & Membership Number Verification Panel
+            OmCard {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("সদস্য কার্ড যাচাই (QR / আইডি নম্বর)", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
+                    OutlinedButton(
+                        onClick = {
+                            verifiedResult = null
+                            scanStatusMessage = null
+                            showScanner = !showScanner
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("card_scan_qr_btn")
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (showScanner) "ক্যামেরা বন্ধ করুন" else strings.scanQr)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = manualLookupId,
+                            onValueChange = { manualLookupId = it },
+                            label = { Text("সদস্য আইডি (যেমন: OS-2026-0001)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            enabled = manualLookupId.trim().length >= 4 && !isVerifying,
+                            onClick = {
+                                verifiedResult = null
+                                scanStatusMessage = null
+                                runVerification("", manualLookupId.trim(), "")
+                            },
+                            modifier = Modifier.heightIn(min = 52.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlueAccent)
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = "Verify ID")
+                        }
+                    }
+                }
             }
 
             if (showScanner) {
@@ -191,44 +352,96 @@ fun DigitalCardScreen(
                         showScanner = false
                         val parsed = QrCodeUtils.parseMemberQrPayload(raw)
                         if (parsed == null) {
-                            scanStatusMessage = "Invalid Om Shiva QR code."
+                            verifiedResult = null
+                            scanStatusMessage = "অবৈধ Om Shiva QR কোড।"
                         } else {
-                            scope.launch {
-                                val res = vm.verifyMemberQr(parsed.memberId, parsed.qrToken)
-                                res.onSuccess { found ->
-                                    if (found != null) {
-                                        verifiedResult = found
-                                        scanStatusMessage = "Verified Member"
-                                    } else {
-                                        scanStatusMessage = "Member verification failed or unauthorized."
-                                    }
-                                }.onFailure {
-                                    scanStatusMessage = "Verification restricted: Only authorized administrators can verify other members' private profiles."
-                                }
-                            }
+                            runVerification(parsed.memberId, parsed.membershipNumber, parsed.qrToken)
                         }
                     },
                     onCancel = { showScanner = false }
                 )
             }
 
+            if (isVerifying) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = SaffronPrimary)
+                    Spacer(Modifier.width(10.dp))
+                    Text("কার্ড যাচাই করা হচ্ছে...", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
             if (scanStatusMessage != null) {
                 OmCard {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, contentDescription = null, tint = if (verifiedResult != null) SuccessGreen else SaffronPrimary)
+                            Icon(
+                                Icons.Default.Verified,
+                                contentDescription = null,
+                                tint = if (verifiedResult != null) SuccessGreen else ErrorCrimson
+                            )
                             Spacer(Modifier.width(8.dp))
-                            Text(scanStatusMessage ?: "", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                scanStatusMessage ?: "",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (verifiedResult != null) SuccessGreen else ErrorCrimson
+                            )
                         }
                         if (verifiedResult != null) {
-                            val v = verifiedResult!!
-                            Spacer(Modifier.height(8.dp))
-                            Text("Name: ${v.fullName}", style = MaterialTheme.typography.bodyLarge)
-                            Text("Membership No: ${v.membershipNumber} (${v.status})", style = MaterialTheme.typography.bodyMedium)
-                            if (canSeePrivateDetails || v.userId == vm.currentUserId) {
-                                Text("Phone: ${v.phone}", style = MaterialTheme.typography.bodyMedium)
-                                Text("Blood Group: ${v.bloodGroup}", style = MaterialTheme.typography.bodyMedium)
-                                Text("Address: ${v.presentAddress}", style = MaterialTheme.typography.bodyMedium)
+                            val res = verifiedResult!!
+                            val pub = res.publicProfile
+                            val priv = res.privateProfile
+                            HorizontalDivider(color = SoftGoldBorder.copy(alpha = 0.6f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (pub.photoUrl.isNotBlank()) {
+                                    OmAsyncOrEncodedImage(
+                                        source = pub.photoUrl,
+                                        contentDescription = pub.fullName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp))
+                                    )
+                                } else {
+                                    Surface(color = WarmCreamSurface, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(58.dp)) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(pub.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("ID: ${pub.membershipNumber} • ${pub.category}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        StatusPill(pub.status, pub.status)
+                                        StatusPill("Blood: ${pub.bloodGroup}", "GOLD")
+                                    }
+                                }
+                            }
+                            if (pub.joiningDate.isNotBlank()) {
+                                Text("যোগদানের তারিখ: ${pub.joiningDate}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                            if (priv != null) {
+                                Text("ফোন: ${priv.phone.ifBlank { "-" }}", style = MaterialTheme.typography.bodyMedium)
+                                Text("ঠিকানা: ${priv.presentAddress.ifBlank { "-" }}", style = MaterialTheme.typography.bodyMedium)
+                                if (priv.emergencyContact.isNotBlank()) {
+                                    Text("জরুরি যোগাযোগ: ${priv.emergencyContact}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "নিরাপত্তার স্বার্থে ফোন নম্বর ও ঠিকানা শুধু অ্যাডমিনের জন্য সংরক্ষিত।",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -262,128 +475,343 @@ fun DigitalIdCardView(
     myDueTotal: Double,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(2.dp, SacredGold),
-        shadowElevation = 8.dp,
-        modifier = modifier.fillMaxWidth()
+    var showBackSide by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.background(
-                Brush.linearGradient(
-                    listOf(RoyalBlueAccent, Color(0xFF1F4D96), Color(0xFF0E254D))
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = !showBackSide,
+                onClick = { showBackSide = false },
+                leadingIcon = { Icon(Icons.Default.FlipToFront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text("সামনের অংশ (Front)") },
+                modifier = Modifier.weight(1f)
             )
+            FilterChip(
+                selected = showBackSide,
+                onClick = { showBackSide = true },
+                leadingIcon = { Icon(Icons.Default.FlipToBack, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text("পিছনের অংশ & QR") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.8.dp, SacredGold),
+            shadowElevation = 8.dp,
+            color = Color(0xFFFFFDF7),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 218.dp)
+        ) {
+            if (!showBackSide) {
+                NidCardFrontContent(member = member)
+            } else {
+                NidCardBackContent(member = member, myPaidTotal = myPaidTotal, myDueTotal = myDueTotal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NidCardFrontContent(member: MemberProfile) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Bangladesh NID-style top emblem band
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(RoyalBlueAccent, Color(0xFF1E448A))))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.om_shiva_logo),
-                        contentDescription = "Om Shiva",
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Surface(shape = CircleShape, border = BorderStroke(1.2.dp, SacredGoldLight)) {
+                        Image(
+                            painter = painterResource(id = R.drawable.om_shiva_logo),
+                            contentDescription = "Om Shiva Crest",
+                            modifier = Modifier.size(34.dp).clip(CircleShape)
+                        )
+                    }
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("OM SHIVA SAMITY", color = SacredGoldLight, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Digital Member Identity Card", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "ওম শিব সমিতি • OM SHIVA SAMITY",
+                            color = SacredGoldLight,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "সদস্য পরিচয়পত্র / MEMBER IDENTITY CARD",
+                            color = Color.White.copy(alpha = 0.9f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                StatusPill(
-                    if (member.approvalStatus == "APPROVED") member.status else member.approvalStatus,
-                    if (member.approvalStatus == "APPROVED") member.status else member.approvalStatus
-                )
+                Spacer(Modifier.width(6.dp))
+                val pillLabel = if (member.approvalStatus == "APPROVED") member.status else member.approvalStatus
+                StatusPill(pillLabel, pillLabel)
             }
+        }
+        // Saffron & Gold ribbon
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.5.dp)
+                .background(Brush.horizontalGradient(listOf(SaffronPrimary, SacredGold, SaffronPrimary)))
+        )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // NID Body (Left Portrait + Blood Group, Right Structured Details)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFFFFFDF7), Color(0xFFFFF7E8)))
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(shape = CircleShape, border = BorderStroke(2.dp, SacredGold)) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.5.dp, SacredGold),
+                    color = WarmCreamSurface
+                ) {
                     if (member.photoUrl.isNotBlank()) {
                         OmAsyncOrEncodedImage(
                             source = member.photoUrl,
                             contentDescription = member.fullName,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(74.dp)
-                                .clip(CircleShape)
+                            modifier = Modifier.size(width = 74.dp, height = 90.dp)
                         )
                     } else {
                         Box(
-                            modifier = Modifier
-                                .size(74.dp)
-                                .background(SacredGoldLight),
+                            modifier = Modifier.size(width = 74.dp, height = 90.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(38.dp))
+                            Icon(
+                                Icons.Default.Person,
+                                contentDescription = null,
+                                tint = RoyalBlueAccent,
+                                modifier = Modifier.size(40.dp)
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(member.fullName, color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    Text("No: ${member.membershipNumber}", color = SacredGoldLight, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Phone: ${member.phone.ifBlank { "-" }}", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
-                    Text("Category: ${member.category} • Blood: ${member.bloodGroup}", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
-                    if (member.occupation.isNotBlank()) {
-                        Text("Occupation: ${member.occupation}", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+
+                Surface(
+                    color = ErrorCrimson,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        "রক্ত: ${member.bloodGroup.ifBlank { "O+" }}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("নাম / Name", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text(
+                    member.fullName.ifBlank { "Om Shiva Member" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text("সদস্য নং / ID No", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text(
+                    member.membershipNumber.ifBlank { "OS-PENDING" },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ErrorCrimson
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("শ্রেণি / Category", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(member.category, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("যোগদান / Joined", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(member.joiningDate.ifBlank { "-" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Text(
+                    "ফোন: ${member.phone.ifBlank { "-" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RoyalBlueAccent,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        // NID-style bottom micro-strip
+        Surface(color = WarmCreamSurface, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "CR80 Smart NID Format (85.6mm × 54mm) • Om Shiva Samity",
+                style = MaterialTheme.typography.labelSmall,
+                color = SaffronPrimary,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NidCardBackContent(
+    member: MemberProfile,
+    myPaidTotal: Double,
+    myDueTotal: Double
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(RoyalBlueAccent)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Text(
+                "যাচাইকরণ ও জরুরি তথ্য • VERIFICATION & DETAILS",
+                color = SacredGoldLight,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(SacredGold)
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFFFFFDF7))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("বর্তমান ঠিকানা / Address", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text(
+                    member.presentAddress.ifBlank { "Om Shiva Samity Area" },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text("পেশা / জরুরি যোগাযোগ", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text(
+                    listOfNotNull(
+                        member.occupation.takeIf { it.isNotBlank() },
+                        member.emergencyContact.takeIf { it.isNotBlank() }
+                    ).joinToString(" • ").ifBlank { member.phone.ifBlank { "-" } },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Surface(
+                    color = WarmCreamSurface,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(0.8.dp, SoftGoldBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                        Text(
+                            "চাঁদা জমা: ${formatCurrency(myPaidTotal)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SuccessGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "বকেয়া: ${formatCurrency(myDueTotal)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (myDueTotal > 0) ErrorCrimson else TextSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.width(12.dp))
 
-            Surface(
-                color = Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("চাঁদা জমা: ${formatCurrency(myPaidTotal)}", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                    Text("বকেয়া: ${formatCurrency(myDueTotal)}", color = SacredGoldLight, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (member.approvalStatus == "APPROVED") {
+                    val qrBitmap = remember(member.id, member.membershipNumber, member.qrToken) {
+                        val payload = QrCodeUtils.buildMemberQrPayload(member.id, member.membershipNumber, member.qrToken)
+                        QrCodeUtils.generateQrBitmap(payload, 320).asImageBitmap()
+                    }
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, SoftGoldBorder)
+                    ) {
+                        Image(
+                            bitmap = qrBitmap,
+                            contentDescription = "Member Verification QR",
+                            modifier = Modifier.size(102.dp).padding(6.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("SCAN TO VERIFY", style = MaterialTheme.typography.labelSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
+                } else {
+                    Surface(
+                        color = ErrorCrimsonBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ErrorCrimson.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(102.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(8.dp)) {
+                            Text(
+                                "অনুমোদনের পর QR সক্রিয় হবে",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ErrorCrimson
+                            )
+                        }
+                    }
                 }
             }
+        }
 
-            Spacer(Modifier.height(14.dp))
-
-            if (member.approvalStatus == "APPROVED") {
-                val qrBitmap = remember(member.id, member.membershipNumber, member.qrToken) {
-                    val payload = QrCodeUtils.buildMemberQrPayload(member.id, member.membershipNumber, member.qrToken)
-                    QrCodeUtils.generateQrBitmap(payload, 340).asImageBitmap()
-                }
-                Surface(
-                    color = Color.White,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 18.dp)
-                ) {
-                    Image(
-                        bitmap = qrBitmap,
-                        contentDescription = "Member Verification QR",
-                        modifier = Modifier
-                            .size(144.dp)
-                            .padding(10.dp)
-                    )
-                }
-            } else {
-                Spacer(Modifier.height(10.dp))
-            }
+        Surface(color = SuccessGreenBg.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "কার্ডটি ওম শিব সমিতির সম্পত্তি • ID: ${member.membershipNumber.ifBlank { "-" }}",
+                style = MaterialTheme.typography.labelSmall,
+                color = RoyalBlueAccent,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+            )
         }
     }
 }

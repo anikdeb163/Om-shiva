@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,18 +24,23 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,14 +64,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.config.SuperAdminConfig
 import com.example.localization.LocalAppStrings
 import com.example.model.MemberProfile
 import com.example.model.OrgPermission
+import com.example.model.PublicMemberProfile
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OmAsyncOrEncodedImage
 import com.example.ui.components.OmCard
@@ -71,8 +85,13 @@ import com.example.ui.components.StatusPill
 import com.example.ui.navigation.Routes
 import com.example.ui.theme.IvoryBackground
 import com.example.ui.theme.RoyalBlueAccent
+import com.example.ui.theme.RoyalBlueLight
+import com.example.ui.theme.SacredGold
+import com.example.ui.theme.SacredGoldLight
 import com.example.ui.theme.SaffronPrimary
+import com.example.ui.theme.SoftGoldBorder
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarmCreamSurface
 import com.example.util.PdfGenerator
 import com.example.viewmodel.OmShivaViewModel
 import com.example.viewmodel.UiState
@@ -86,19 +105,73 @@ fun MembersScreen(
     val context = LocalContext.current
     val access by vm.accessContext.collectAsState()
     val membersState by vm.membersState.collectAsState()
+    val publicDirState by vm.publicDirectoryMembers.collectAsState()
+    val stats by vm.dashboardStats.collectAsState()
+
+    val users by vm.allUsers.collectAsState()
+    val admins by vm.administrators.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
     var filterStatus by remember { mutableStateOf("ALL") }
     var sortByName by remember { mutableStateOf(true) }
     var showFormDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<MemberProfile?>(null) }
+    var previewPublicMember by remember { mutableStateOf<PublicMemberProfile?>(null) }
+    var promoteTarget by remember { mutableStateOf<MemberProfile?>(null) }
 
     val canManageMembers = access.has(OrgPermission.MANAGE_MEMBERS)
     val canApprove = access.has(OrgPermission.APPROVE_MEMBERS)
+    val canViewFullDetails = canManageMembers || canApprove
 
-    val allMembers = (membersState as? UiState.Success)?.data ?: emptyList()
-    val filtered = remember(allMembers, searchQuery, filterStatus, sortByName) {
-        allMembers
+    val allFullMembers = (membersState as? UiState.Success)?.data ?: emptyList()
+    val ownFullMember = remember(allFullMembers, vm.currentUserId) {
+        allFullMembers.firstOrNull { it.userId == vm.currentUserId }
+    }
+    val allDirectoryMembers = (publicDirState as? UiState.Success)?.data ?: emptyList()
+
+    val visibleDirectoryMembers = remember(allDirectoryMembers, ownFullMember, searchQuery, filterStatus, sortByName) {
+        val baseList = if (allDirectoryMembers.isNotEmpty()) {
+            allDirectoryMembers.filter { it.approvalStatus == "APPROVED" || it.userId == vm.currentUserId }
+        } else if (ownFullMember != null) {
+            listOf(
+                PublicMemberProfile(
+                    id = ownFullMember.id,
+                    userId = ownFullMember.userId,
+                    membershipNumber = ownFullMember.membershipNumber,
+                    fullName = ownFullMember.fullName,
+                    bloodGroup = ownFullMember.bloodGroup,
+                    photoUrl = ownFullMember.photoUrl,
+                    category = ownFullMember.category,
+                    status = ownFullMember.status,
+                    approvalStatus = ownFullMember.approvalStatus,
+                    joiningDate = ownFullMember.joiningDate
+                )
+            )
+        } else {
+            emptyList()
+        }
+
+        baseList
+            .filter { m ->
+                val matchesFilter = when (filterStatus) {
+                    "ALL" -> true
+                    "ACTIVE", "INACTIVE", "SUSPENDED" -> m.status == filterStatus
+                    else -> m.category == filterStatus
+                }
+                val matchesSearch = searchQuery.isBlank() ||
+                    m.fullName.contains(searchQuery, ignoreCase = true) ||
+                    m.membershipNumber.contains(searchQuery, ignoreCase = true) ||
+                    m.bloodGroup.contains(searchQuery, ignoreCase = true) ||
+                    m.category.contains(searchQuery, ignoreCase = true)
+                matchesFilter && matchesSearch
+            }
+            .let { list ->
+                if (sortByName) list.sortedBy { it.fullName } else list.sortedByDescending { it.joiningDate }
+            }
+    }
+
+    val filteredFullMembers = remember(allFullMembers, searchQuery, filterStatus, sortByName) {
+        allFullMembers
             .filter { m ->
                 (filterStatus == "ALL" || m.status == filterStatus || m.approvalStatus == filterStatus) &&
                     (searchQuery.isBlank() ||
@@ -116,14 +189,19 @@ fun MembersScreen(
         containerColor = IvoryBackground,
         topBar = {
             OmTopBar(
-                title = strings.membersTitle,
+                title = if (canViewFullDetails) strings.membersTitle else "সদস্য তালিকা ও সংখ্যা",
                 actions = {
                     IconButton(onClick = { onNavigate(Routes.DIGITAL_CARD) }) {
                         Icon(Icons.Default.QrCodeScanner, contentDescription = strings.scanQr, tint = RoyalBlueAccent)
                     }
-                    if (allMembers.isNotEmpty()) {
+                    if (canViewFullDetails) {
+                        IconButton(onClick = { vm.syncDirectoryAndStats() }) {
+                            Icon(Icons.Default.Sync, contentDescription = "Sync Directory", tint = RoyalBlueAccent)
+                        }
+                    }
+                    if (canViewFullDetails && allFullMembers.isNotEmpty()) {
                         IconButton(onClick = {
-                            val res = PdfGenerator.exportMemberListPdf(context, filtered)
+                            val res = PdfGenerator.exportMemberListPdf(context, filteredFullMembers)
                             res.onSuccess { PdfGenerator.sharePdf(context, it) }
                                 .onFailure { vm.showMessage("PDF failed: ${it.localizedMessage}") }
                         }) {
@@ -134,16 +212,18 @@ fun MembersScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingMember = null
-                    showFormDialog = true
-                },
-                containerColor = SaffronPrimary,
-                contentColor = Color.White,
-                modifier = Modifier.testTag("add_member_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = strings.registerMember)
+            if (canViewFullDetails) {
+                FloatingActionButton(
+                    onClick = {
+                        editingMember = null
+                        showFormDialog = true
+                    },
+                    containerColor = SaffronPrimary,
+                    contentColor = Color.White,
+                    modifier = Modifier.testTag("add_member_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = strings.registerMember)
+                }
             }
         }
     ) { padding ->
@@ -153,21 +233,77 @@ fun MembersScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (!canViewFullDetails) {
+                val approvedDirCount = allDirectoryMembers.count { it.approvalStatus == "APPROVED" }.toLong()
+                val activeDirCount = allDirectoryMembers.count { it.approvalStatus == "APPROVED" && it.status == "ACTIVE" }.toLong()
+                val totalCount = maxOf(stats?.totalMembers ?: 0L, approvedDirCount)
+                val activeCount = maxOf(stats?.activeMembers ?: 0L, activeDirCount)
+
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.2.dp, SacredGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(Brush.linearGradient(listOf(RoyalBlueAccent, Color(0xFF1F478E))))
+                            .padding(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Groups, contentDescription = null, tint = SacredGoldLight, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "মোট সদস্য: $totalCount জন • সক্রিয়: $activeCount জন",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = SacredGoldLight, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "গোপনীয়তা সুরক্ষিত: অন্য সদস্যের ফোন, ইমেইল, ঠিকানা ও ডকুমেন্ট শুধু অ্যাডমিন দেখতে পারবেন।",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.92f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text(strings.search) },
+                placeholder = { Text(if (canViewFullDetails) strings.search else "নাম, আইডি বা রক্তের গ্রুপ খুঁজুন...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp)
+                    .padding(top = 10.dp)
             )
 
             Spacer(Modifier.height(8.dp))
 
+            val filterOptions = if (canViewFullDetails) {
+                listOf("ALL", "ACTIVE", "PENDING", "INACTIVE", "SUSPENDED")
+            } else {
+                listOf("ALL", "ACTIVE", "LIFETIME", "GENERAL", "FOUNDER")
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("ALL", "ACTIVE", "PENDING", "INACTIVE", "SUSPENDED")) { st ->
+                items(filterOptions) { st ->
                     FilterChip(
                         selected = filterStatus == st,
                         onClick = { filterStatus = st },
@@ -183,128 +319,182 @@ fun MembersScreen(
                 }
             }
 
-            // Member Statistics Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Showing: ${filtered.size}/${allMembers.size}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                Text(
-                    "Active: ${allMembers.count { it.status == "ACTIVE" }} • Pending: ${allMembers.count { it.approvalStatus == "PENDING" }}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = RoyalBlueAccent
-                )
-            }
-
-            when (membersState) {
-                is UiState.Loading -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        CircularProgressIndicator(color = SaffronPrimary)
+            if (canViewFullDetails) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Showing: ${filteredFullMembers.size}/${allFullMembers.size}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    val pendingUserCount = users.count { it.approvalStatus == "PENDING" }
+                    if (pendingUserCount > 0) {
+                        TextButton(onClick = { onNavigate(Routes.ADMIN_PANEL) }) {
+                            Text("Pending Users ($pendingUserCount) • পর্যালোচনা →", color = SaffronPrimary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else {
+                        Text(
+                            "Active: ${allFullMembers.count { it.status == "ACTIVE" }} • Pending: ${allFullMembers.count { it.approvalStatus == "PENDING" }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RoyalBlueAccent
+                        )
                     }
                 }
-                is UiState.Error -> {
-                    EmptyStateView((membersState as UiState.Error).message)
-                }
-                is UiState.Success -> {
-                    if (filtered.isEmpty()) {
-                        EmptyStateView(
-                            message = strings.noDataYet,
-                            actionLabel = strings.registerMember,
-                            onAction = {
-                                editingMember = null
-                                showFormDialog = true
-                            }
-                        )
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+
+                when (membersState) {
+                    is UiState.Loading -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            items(filtered, key = { it.id }) { member ->
-                                OmCard {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (member.photoUrl.isNotBlank()) {
-                                                OmAsyncOrEncodedImage(
-                                                    source = member.photoUrl,
-                                                    contentDescription = member.fullName,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(50.dp)
-                                                        .clip(CircleShape)
-                                                )
-                                            } else {
-                                                Icon(
-                                                    Icons.Default.Person,
-                                                    contentDescription = null,
-                                                    tint = RoyalBlueAccent,
-                                                    modifier = Modifier.size(44.dp)
-                                                )
-                                            }
-                                            Spacer(Modifier.width(12.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(member.fullName, style = MaterialTheme.typography.titleMedium)
-                                                Text(
-                                                    "${member.membershipNumber} • ${member.category} • Blood: ${member.bloodGroup}",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = TextSecondary
-                                                )
-                                                Text(member.phone, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                StatusPill(member.status, member.status)
-                                                Spacer(Modifier.height(4.dp))
-                                                StatusPill(member.approvalStatus, member.approvalStatus)
-                                            }
-                                        }
+                            CircularProgressIndicator(color = SaffronPrimary)
+                        }
+                    }
+                    is UiState.Error -> EmptyStateView((membersState as UiState.Error).message)
+                    is UiState.Success -> {
+                        if (filteredFullMembers.isEmpty()) {
+                            EmptyStateView(
+                                message = strings.noDataYet,
+                                actionLabel = strings.registerMember,
+                                onAction = {
+                                    editingMember = null
+                                    showFormDialog = true
+                                }
+                            )
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 88.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filteredFullMembers, key = { it.id }) { member ->
+                                    val canMakeAdmin = access.isSuperAdmin &&
+                                        member.userId.isNotBlank() &&
+                                        !SuperAdminConfig.isSuperAdmin(member.userId) &&
+                                        member.approvalStatus == "APPROVED"
+                                    AdminMemberCard(
+                                        member = member,
+                                        canManageMembers = canManageMembers,
+                                        canApprove = canApprove,
+                                        isOwnProfile = member.userId == vm.currentUserId,
+                                        onIdCard = { onNavigate(Routes.DIGITAL_CARD) },
+                                        onEdit = {
+                                            editingMember = member
+                                            showFormDialog = true
+                                        },
+                                        onApprove = { vm.updateMemberApproval(member, "APPROVED", "ACTIVE") },
+                                        onDeactivate = { vm.updateMemberApproval(member, member.approvalStatus, "INACTIVE") },
+                                        onActivate = { vm.updateMemberApproval(member, "APPROVED", "ACTIVE") },
+                                        onMakeAdmin = if (canMakeAdmin) { { promoteTarget = member } } else null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("প্রদর্শিত সদস্য: ${visibleDirectoryMembers.size} জন", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text(
+                        "সীমিত প্রোফাইল ডিরেক্টরি",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RoyalBlueAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
-                                        Spacer(Modifier.height(10.dp))
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedButton(onClick = { onNavigate(Routes.DIGITAL_CARD) }) {
-                                                Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("ID")
+                when (publicDirState) {
+                    is UiState.Loading -> {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(color = SaffronPrimary)
+                        }
+                    }
+                    is UiState.Error -> EmptyStateView((publicDirState as UiState.Error).message)
+                    is UiState.Success -> {
+                        if (visibleDirectoryMembers.isEmpty()) {
+                            EmptyStateView(strings.noDataYet)
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(visibleDirectoryMembers, key = { it.id }) { dirMember ->
+                                    val isMe = dirMember.userId == vm.currentUserId
+                                    OmCard(onClick = { previewPublicMember = dirMember }) {
+                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (dirMember.photoUrl.isNotBlank()) {
+                                                    OmAsyncOrEncodedImage(
+                                                        source = dirMember.photoUrl,
+                                                        contentDescription = dirMember.fullName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(50.dp).clip(CircleShape)
+                                                    )
+                                                } else {
+                                                    Surface(
+                                                        color = RoyalBlueLight,
+                                                        shape = CircleShape,
+                                                        modifier = Modifier.size(48.dp)
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent)
+                                                        }
+                                                    }
+                                                }
+                                                Spacer(Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (isMe) "${dirMember.fullName} (আপনি)" else dirMember.fullName,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "${dirMember.membershipNumber} • ${dirMember.category}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = TextSecondary
+                                                    )
+                                                    Text(
+                                                        text = "রক্তের গ্রুপ: ${dirMember.bloodGroup}${if (dirMember.joiningDate.isNotBlank()) " • যোগদান: ${dirMember.joiningDate}" else ""}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = RoyalBlueAccent
+                                                    )
+                                                }
+                                                StatusPill(dirMember.status, dirMember.status)
                                             }
-                                            if (canManageMembers || member.userId == vm.currentUserId) {
-                                                OutlinedButton(onClick = {
-                                                    editingMember = member
-                                                    showFormDialog = true
-                                                }) {
-                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(strings.edit)
-                                                }
-                                            }
-                                            if ((canApprove || canManageMembers) && member.approvalStatus != "APPROVED") {
-                                                Button(
-                                                    onClick = { vm.updateMemberApproval(member, "APPROVED", "ACTIVE") }
+                                            if (isMe && ownFullMember != null) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(strings.approve)
-                                                }
-                                            } else if (canManageMembers && member.status == "ACTIVE") {
-                                                TextButton(
-                                                    onClick = { vm.updateMemberApproval(member, member.approvalStatus, "INACTIVE") }
-                                                ) {
-                                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Text("Deactivate")
-                                                }
-                                            } else if (canManageMembers && member.status != "ACTIVE") {
-                                                TextButton(
-                                                    onClick = { vm.updateMemberApproval(member, "APPROVED", "ACTIVE") }
-                                                ) {
-                                                    Text("Activate")
+                                                    OutlinedButton(
+                                                        onClick = { onNavigate(Routes.DIGITAL_CARD) },
+                                                        modifier = Modifier.heightIn(min = 48.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("ডিজিটাল ID")
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            editingMember = ownFullMember
+                                                            showFormDialog = true
+                                                        },
+                                                        modifier = Modifier.heightIn(min = 48.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text(strings.edit)
+                                                    }
                                                 }
                                             }
                                         }
@@ -316,6 +506,65 @@ fun MembersScreen(
                 }
             }
         }
+    }
+
+    if (previewPublicMember != null) {
+        val m = previewPublicMember!!
+        AlertDialog(
+            onDismissRequest = { previewPublicMember = null },
+            title = { Text("সদস্য প্রোফাইল (সীমিত তথ্য)") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (m.photoUrl.isNotBlank()) {
+                        OmAsyncOrEncodedImage(
+                            source = m.photoUrl,
+                            contentDescription = m.fullName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(84.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Surface(color = WarmCreamSurface, shape = CircleShape, modifier = Modifier.size(72.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(36.dp))
+                            }
+                        }
+                    }
+                    Text(m.fullName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    StatusPill(m.status, m.status)
+                    Surface(
+                        color = WarmCreamSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SacredGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("সদস্য নং: ${m.membershipNumber}", style = MaterialTheme.typography.bodyMedium)
+                            Text("শ্রেণি: ${m.category}", style = MaterialTheme.typography.bodyMedium)
+                            Text("রক্তের গ্রুপ: ${m.bloodGroup}", style = MaterialTheme.typography.bodyMedium)
+                            if (m.joiningDate.isNotBlank()) {
+                                Text("যোগদানের তারিখ: ${m.joiningDate}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "নিরাপত্তার স্বার্থে ফোন নম্বর, ঠিকানা ও ব্যক্তিগত ডকুমেন্ট গোপন রাখা হয়েছে।",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { previewPublicMember = null }) { Text("ঠিক আছে") }
+            }
+        )
     }
 
     if (showFormDialog) {
@@ -334,6 +583,123 @@ fun MembersScreen(
             }
         )
     }
+
+    if (promoteTarget != null) {
+        val m = promoteTarget!!
+        AssignAdminFromMemberDialog(
+            users = users,
+            members = allFullMembers,
+            existingAdmins = admins,
+            initialTargetUid = m.userId,
+            initialDisplayName = m.fullName,
+            onDismiss = { promoteTarget = null },
+            onAssign = { uid, name, role, perms, active ->
+                vm.assignAdminRole(uid, name, role, perms, active)
+                promoteTarget = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun AdminMemberCard(
+    member: MemberProfile,
+    canManageMembers: Boolean,
+    canApprove: Boolean,
+    isOwnProfile: Boolean,
+    onIdCard: () -> Unit,
+    onEdit: () -> Unit,
+    onApprove: () -> Unit,
+    onDeactivate: () -> Unit,
+    onActivate: () -> Unit,
+    onMakeAdmin: (() -> Unit)? = null
+) {
+    val strings = LocalAppStrings.current
+    OmCard {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (member.photoUrl.isNotBlank()) {
+                    OmAsyncOrEncodedImage(
+                        source = member.photoUrl,
+                        contentDescription = member.fullName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.Person,
+                        contentDescription = null,
+                        tint = RoyalBlueAccent,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(member.fullName, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${member.membershipNumber} • ${member.category} • Blood: ${member.bloodGroup}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                    Text(member.phone, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    StatusPill(member.status, member.status)
+                    Spacer(Modifier.height(4.dp))
+                    StatusPill(member.approvalStatus, member.approvalStatus)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onIdCard) {
+                    Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ID")
+                }
+                if (canManageMembers || isOwnProfile) {
+                    OutlinedButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.edit)
+                    }
+                }
+                if ((canApprove || canManageMembers) && member.approvalStatus != "APPROVED") {
+                    Button(onClick = onApprove) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.approve)
+                    }
+                } else if (canManageMembers && member.status == "ACTIVE") {
+                    TextButton(onClick = onDeactivate) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Deactivate")
+                    }
+                } else if (canManageMembers && member.status != "ACTIVE") {
+                    TextButton(onClick = onActivate) {
+                        Text("Activate")
+                    }
+                }
+            }
+            if (onMakeAdmin != null) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onMakeAdmin,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                ) {
+                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = SaffronPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("অ্যাডমিন বানান / ভূমিকা দিন", color = SaffronPrimary)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -344,20 +710,20 @@ fun MemberFormDialog(
     onSave: (MemberProfile, Uri?) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var fullName by remember { mutableStateOf(initial.fullName) }
-    var fatherName by remember { mutableStateOf(initial.fatherName) }
-    var motherName by remember { mutableStateOf(initial.motherName) }
-    var dob by remember { mutableStateOf(initial.dateOfBirth) }
-    var gender by remember { mutableStateOf(initial.gender) }
-    var bloodGroup by remember { mutableStateOf(initial.bloodGroup) }
-    var phone by remember { mutableStateOf(initial.phone) }
-    var email by remember { mutableStateOf(initial.email) }
-    var presentAddress by remember { mutableStateOf(initial.presentAddress) }
-    var permanentAddress by remember { mutableStateOf(initial.permanentAddress) }
-    var occupation by remember { mutableStateOf(initial.occupation) }
-    var category by remember { mutableStateOf(initial.category) }
-    var emergencyContact by remember { mutableStateOf(initial.emergencyContact) }
-    var pickedUri by remember { mutableStateOf<Uri?>(null) }
+    var fullName by remember(initial.id, initial.userId) { mutableStateOf(initial.fullName) }
+    var fatherName by remember(initial.id, initial.userId) { mutableStateOf(initial.fatherName) }
+    var motherName by remember(initial.id, initial.userId) { mutableStateOf(initial.motherName) }
+    var dob by remember(initial.id, initial.userId) { mutableStateOf(initial.dateOfBirth) }
+    var gender by remember(initial.id, initial.userId) { mutableStateOf(initial.gender) }
+    var bloodGroup by remember(initial.id, initial.userId) { mutableStateOf(initial.bloodGroup) }
+    var phone by remember(initial.id, initial.userId) { mutableStateOf(initial.phone) }
+    var email by remember(initial.id, initial.userId) { mutableStateOf(initial.email) }
+    var presentAddress by remember(initial.id, initial.userId) { mutableStateOf(initial.presentAddress) }
+    var permanentAddress by remember(initial.id, initial.userId) { mutableStateOf(initial.permanentAddress) }
+    var occupation by remember(initial.id, initial.userId) { mutableStateOf(initial.occupation) }
+    var category by remember(initial.id, initial.userId) { mutableStateOf(initial.category) }
+    var emergencyContact by remember(initial.id, initial.userId) { mutableStateOf(initial.emergencyContact) }
+    var pickedUri by remember(initial.id, initial.userId) { mutableStateOf<Uri?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) pickedUri = uri
@@ -373,24 +739,62 @@ fun MemberFormDialog(
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (pickedUri != null) "Photo Selected" else "Select Member Photograph")
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.2.dp, SoftGoldBorder),
+                        color = WarmCreamSurface
+                    ) {
+                        when {
+                            pickedUri != null -> AsyncImage(
+                                model = pickedUri,
+                                contentDescription = "Selected Member Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(64.dp)
+                            )
+                            initial.photoUrl.isNotBlank() -> OmAsyncOrEncodedImage(
+                                source = initial.photoUrl,
+                                contentDescription = "Current Member Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(64.dp)
+                            )
+                            else -> Box(
+                                modifier = Modifier.size(64.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                pickedUri != null -> "নতুন ছবি নির্বাচিত"
+                                initial.photoUrl.isNotBlank() -> "ছবি পরিবর্তন করুন"
+                                else -> "সদস্যের ছবি বাছাই করুন"
+                            }
+                        )
+                    }
                 }
-                OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name *") }, singleLine = true)
-                OutlinedTextField(fatherName, { fatherName = it }, label = { Text("Father's Name") }, singleLine = true)
-                OutlinedTextField(motherName, { motherName = it }, label = { Text("Mother's Name") }, singleLine = true)
-                OutlinedTextField(dob, { dob = it }, label = { Text("Date of Birth (YYYY-MM-DD)") }, singleLine = true)
-                OutlinedTextField(phone, { phone = it }, label = { Text("Phone *") }, singleLine = true)
-                OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true)
-                OutlinedTextField(occupation, { occupation = it }, label = { Text("Occupation") }, singleLine = true)
-                OutlinedTextField(presentAddress, { presentAddress = it }, label = { Text("Present Address") })
-                OutlinedTextField(permanentAddress, { permanentAddress = it }, label = { Text("Permanent Address") })
-                OutlinedTextField(emergencyContact, { emergencyContact = it }, label = { Text("Emergency Contact") }, singleLine = true)
+                OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(fatherName, { fatherName = it }, label = { Text("Father's Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(motherName, { motherName = it }, label = { Text("Mother's Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(dob, { dob = it }, label = { Text("Date of Birth (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(phone, { phone = it }, label = { Text("Phone (অন্তত ৫ সংখ্যা)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(occupation, { occupation = it }, label = { Text("Occupation") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(presentAddress, { presentAddress = it }, label = { Text("Present Address") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(permanentAddress, { permanentAddress = it }, label = { Text("Permanent Address") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(emergencyContact, { emergencyContact = it }, label = { Text("Emergency Contact") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Text("Blood Group", style = MaterialTheme.typography.labelSmall)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -416,23 +820,23 @@ fun MemberFormDialog(
         },
         confirmButton = {
             Button(
-                enabled = fullName.trim().length >= 2 && phone.trim().length >= 5,
+                enabled = fullName.trim().length >= 2,
                 onClick = {
                     onSave(
                         initial.copy(
-                            fullName = fullName,
-                            fatherName = fatherName,
-                            motherName = motherName,
-                            dateOfBirth = dob,
+                            fullName = fullName.trim(),
+                            fatherName = fatherName.trim(),
+                            motherName = motherName.trim(),
+                            dateOfBirth = dob.trim(),
                             gender = gender,
                             bloodGroup = bloodGroup,
-                            phone = phone,
-                            email = email,
-                            presentAddress = presentAddress,
-                            permanentAddress = permanentAddress,
-                            occupation = occupation,
+                            phone = phone.trim(),
+                            email = email.trim(),
+                            presentAddress = presentAddress.trim(),
+                            permanentAddress = permanentAddress.trim(),
+                            occupation = occupation.trim(),
                             category = category,
-                            emergencyContact = emergencyContact
+                            emergencyContact = emergencyContact.trim()
                         ),
                         pickedUri
                     )

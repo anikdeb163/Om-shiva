@@ -2,21 +2,23 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Sacred Saffron, Auspicious Gold, Royal Blue & Warm Ivory Palette (Premium Light Theme)
-val IvoryBackground = Color(0xFFFFFDF8)
-val WarmCreamSurface = Color(0xFFFFF8EE)
-val CardWhite = Color(0xFFFFFFFF)
-val SoftGoldBorder = Color(0xFFEAD9BA)
+// Sacred Saffron, Auspicious Gold, Deep Temple Indigo & Warm Ivory Palette
+val IvoryBackground = Color(0xFFFFFCF6)
+val WarmCreamSurface = Color(0xFFFFF4E3)
+val CardWhite = Color(0xFFFFFEFB)
+val LotusGlassWhite = Color(0xEEFFFCF7)
+val SoftGoldBorder = Color(0xFFE6CFA3)
 
 val SaffronPrimary = Color(0xFFD9531E)
-val SaffronDark = Color(0xFFB23C0E)
-val SaffronContainer = Color(0xFFFFEDE2)
+val SaffronDark = Color(0xFFA8340A)
+val SaffronContainer = Color(0xFFFFE6D6)
 
-val RoyalBlueAccent = Color(0xFF153A75)
-val RoyalBlueLight = Color(0xFFE9F0FB)
+val RoyalBlueAccent = Color(0xFF132D61)
+val TempleNightIndigo = Color(0xFF0E1D40)
+val RoyalBlueLight = Color(0xFFE6EEF9)
 
-val SacredGold = Color(0xFFC68A12)
-val SacredGoldLight = Color(0xFFFFF4D6)
+val SacredGold = Color(0xFFC2820A)
+val SacredGoldLight = Color(0xFFFFF0C4)
 
 val TextPrimary = Color(0xFF1C1917)
 val TextSecondary = Color(0xFF57534E)

@@ -11,6 +11,7 @@ import com.example.data.CoreOrgRepository
 import com.example.data.FinanceAndEventsRepository
 import com.example.data.GitHubReleaseInfo
 import com.example.data.GitHubUpdateChecker
+import com.example.data.MonthlyChandaRepository
 import com.example.data.PreferencesManager
 import com.example.localization.AppLang
 import com.example.model.ActivityLog
@@ -42,6 +43,7 @@ import com.example.model.OrgRole
 import com.example.model.PaymentSettingsDoc
 import com.example.model.Poll
 import com.example.model.PollVote
+import com.example.model.PublicMemberProfile
 import com.example.model.ReligiousEvent
 import com.example.model.Suggestion
 import com.example.model.UserAccount
@@ -59,9 +61,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -78,12 +82,18 @@ data class AccessContext(
 ) {
     fun has(perm: OrgPermission): Boolean = isSuperAdmin || permissions.contains(perm.code)
     val isAnyAdmin: Boolean get() = isSuperAdmin || (role != OrgRole.GENERAL_MEMBER && permissions.isNotEmpty())
+    val isApprovedMemberAccess: Boolean
+        get() = isSuperAdmin || isAnyAdmin ||
+            (userAccount?.registrationCompleted == true &&
+             userAccount.approvalStatus == "APPROVED" &&
+             userAccount.accountStatus == "ACTIVE")
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OmShivaViewModel(
     private val coreRepo: CoreOrgRepository,
     private val financeRepo: FinanceAndEventsRepository,
+    private val monthlyChandaRepo: MonthlyChandaRepository,
     private val communityRepo: CommunityAndOpsRepository,
     private val prefs: PreferencesManager,
     val currentUserId: String
@@ -190,10 +200,16 @@ class OmShivaViewModel(
     )
 
     val dashboardStats: StateFlow<AppConfigDoc?> =
-        coreRepo.observeDashboardStats().toSafeList(null, "dashboardStats")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(null)
+            else coreRepo.observeDashboardStats()
+        }.toSafeList(null, "dashboardStats")
 
     val orgInfo: StateFlow<AppConfigDoc?> =
-        coreRepo.observeOrgInfo().toSafeList(null, "orgInfo")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(null)
+            else coreRepo.observeOrgInfo()
+        }.toSafeList(null, "orgInfo")
 
     val membersState: StateFlow<UiState<List<MemberProfile>>> =
         accessContext.flatMapLatest { ctx ->
@@ -203,9 +219,19 @@ class OmShivaViewModel(
             )
         }.toSafeUiState("members")
 
+    val publicDirectoryMembers: StateFlow<UiState<List<PublicMemberProfile>>> =
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else coreRepo.observePublicDirectory()
+        }.toSafeUiState("memberDirectory")
+
     val allUsers: StateFlow<List<UserAccount>> =
         accessContext.flatMapLatest { ctx ->
-            coreRepo.observeAllUsers(ctx.has(OrgPermission.MANAGE_MEMBERS) || ctx.has(OrgPermission.MANAGE_SETTINGS))
+            coreRepo.observeAllUsers(
+                ctx.has(OrgPermission.MANAGE_MEMBERS) ||
+                    ctx.has(OrgPermission.APPROVE_MEMBERS) ||
+                    ctx.has(OrgPermission.MANAGE_SETTINGS)
+            )
         }.toSafeList(emptyList(), "allUsers")
 
     val administrators: StateFlow<List<Administrator>> =
@@ -214,17 +240,27 @@ class OmShivaViewModel(
         }.toSafeList(emptyList(), "administrators")
 
     val committees: StateFlow<List<Committee>> =
-        coreRepo.observeCommittees().toSafeList(emptyList(), "committees")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else coreRepo.observeCommittees()
+        }.toSafeList(emptyList(), "committees")
 
     val committeeMembers: StateFlow<List<CommitteeMember>> =
-        coreRepo.observeCommitteeMembers().toSafeList(emptyList(), "committeeMembers")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else coreRepo.observeCommitteeMembers()
+        }.toSafeList(emptyList(), "committeeMembers")
 
     val funds: StateFlow<List<FundAccount>> =
-        financeRepo.observeFunds().toSafeList(emptyList(), "funds")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeFunds()
+        }.toSafeList(emptyList(), "funds")
 
     val incomeList: StateFlow<List<FinanceIncome>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeIncome(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeIncome(
                 canManageFinance = ctx.has(OrgPermission.MANAGE_FINANCE) || ctx.has(OrgPermission.APPROVE_TRANSACTIONS),
                 uid = currentUserId
             )
@@ -232,14 +268,16 @@ class OmShivaViewModel(
 
     val expenseList: StateFlow<List<FinanceExpense>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeExpenses(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeExpenses(
                 canManageFinance = ctx.has(OrgPermission.MANAGE_FINANCE) || ctx.has(OrgPermission.APPROVE_TRANSACTIONS)
             )
         }.toSafeList(emptyList(), "expenses")
 
     val donations: StateFlow<List<DonationRecord>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeDonations(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeDonations(
                 canManageDonations = ctx.has(OrgPermission.MANAGE_DONATIONS) || ctx.has(OrgPermission.MANAGE_FINANCE),
                 uid = currentUserId
             )
@@ -247,18 +285,23 @@ class OmShivaViewModel(
 
     val transactions: StateFlow<List<LedgerTransaction>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeTransactions(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeTransactions(
                 canManageFinance = ctx.has(OrgPermission.MANAGE_FINANCE) || ctx.has(OrgPermission.APPROVE_TRANSACTIONS),
                 uid = currentUserId
             )
         }.toSafeList(emptyList(), "transactions")
 
     val paymentSettings: StateFlow<PaymentSettingsDoc?> =
-        financeRepo.observePaymentSettings().toSafeList(null, "paymentSettings")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(null)
+            else monthlyChandaRepo.observePaymentSettings()
+        }.toSafeList(null, "paymentSettings")
 
     val monthlyChandaList: StateFlow<List<MonthlyChandaRecord>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeMonthlyChanda(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else monthlyChandaRepo.observeMonthlyChanda(
                 canManageAll = ctx.has(OrgPermission.MANAGE_FINANCE) ||
                     ctx.has(OrgPermission.APPROVE_TRANSACTIONS) ||
                     ctx.has(OrgPermission.MANAGE_DONATIONS),
@@ -267,11 +310,15 @@ class OmShivaViewModel(
         }.toSafeList(emptyList(), "monthlyChanda")
 
     val areaCampaigns: StateFlow<List<AreaCampaign>> =
-        financeRepo.observeAreaCampaigns().toSafeList(emptyList(), "areaCampaigns")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeAreaCampaigns()
+        }.toSafeList(emptyList(), "areaCampaigns")
 
     val areaCollections: StateFlow<List<AreaCollectionEntry>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeAreaCollections(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeAreaCollections(
                 canManage = ctx.has(OrgPermission.MANAGE_FINANCE) ||
                     ctx.has(OrgPermission.MANAGE_DONATIONS) ||
                     ctx.has(OrgPermission.APPROVE_TRANSACTIONS)
@@ -279,31 +326,48 @@ class OmShivaViewModel(
         }.toSafeList(emptyList(), "areaCollections")
 
     val events: StateFlow<List<ReligiousEvent>> =
-        financeRepo.observeEvents().toSafeList(emptyList(), "events")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeEvents()
+        }.toSafeList(emptyList(), "events")
 
     val meetings: StateFlow<List<Meeting>> =
-        financeRepo.observeMeetings().toSafeList(emptyList(), "meetings")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeMeetings()
+        }.toSafeList(emptyList(), "meetings")
 
     val notices: StateFlow<List<Notice>> =
-        financeRepo.observeNotices().toSafeList(emptyList(), "notices")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeNotices()
+        }.toSafeList(emptyList(), "notices")
 
     val notifications: StateFlow<List<NotificationItem>> =
         accessContext.flatMapLatest { ctx ->
-            financeRepo.observeNotifications(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeNotifications(
                 canManageAll = ctx.has(OrgPermission.MANAGE_NOTIFICATIONS),
                 uid = currentUserId
             )
         }.toSafeList(emptyList(), "notifications")
 
     val albums: StateFlow<List<GalleryAlbum>> =
-        communityRepo.observeAlbums().toSafeList(emptyList(), "albums")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeAlbums()
+        }.toSafeList(emptyList(), "albums")
 
     val galleryMedia: StateFlow<List<GalleryMedia>> =
-        communityRepo.observeGalleryMedia().toSafeList(emptyList(), "galleryMedia")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeGalleryMedia()
+        }.toSafeList(emptyList(), "galleryMedia")
 
     val welfareApplications: StateFlow<List<WelfareApplication>> =
         accessContext.flatMapLatest { ctx ->
-            communityRepo.observeWelfareApplications(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeWelfareApplications(
                 canManageWelfare = ctx.has(OrgPermission.MANAGE_WELFARE),
                 uid = currentUserId
             )
@@ -311,26 +375,35 @@ class OmShivaViewModel(
 
     val bloodDonors: StateFlow<List<BloodDonor>> =
         accessContext.flatMapLatest { ctx ->
-            communityRepo.observeBloodDonors(
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeBloodDonors(
                 canViewAll = ctx.has(OrgPermission.MANAGE_MEMBERS) || ctx.has(OrgPermission.MANAGE_WELFARE),
                 uid = currentUserId
             )
         }.toSafeList(emptyList(), "bloodDonors")
 
     val polls: StateFlow<List<Poll>> =
-        communityRepo.observePolls().toSafeList(emptyList(), "polls")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observePolls()
+        }.toSafeList(emptyList(), "polls")
 
     val userPollVotes: StateFlow<List<PollVote>> =
-        communityRepo.observeUserPollVotes(currentUserId).toSafeList(emptyList(), "pollVotes")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeUserPollVotes(currentUserId)
+        }.toSafeList(emptyList(), "pollVotes")
 
     val complaints: StateFlow<List<Complaint>> =
         accessContext.flatMapLatest { ctx ->
-            communityRepo.observeComplaints(ctx.has(OrgPermission.MANAGE_COMPLAINTS), currentUserId)
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeComplaints(ctx.has(OrgPermission.MANAGE_COMPLAINTS), currentUserId)
         }.toSafeList(emptyList(), "complaints")
 
     val suggestions: StateFlow<List<Suggestion>> =
         accessContext.flatMapLatest { ctx ->
-            communityRepo.observeSuggestions(ctx.has(OrgPermission.MANAGE_COMPLAINTS), currentUserId)
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeSuggestions(ctx.has(OrgPermission.MANAGE_COMPLAINTS), currentUserId)
         }.toSafeList(emptyList(), "suggestions")
 
     val activityLogs: StateFlow<List<ActivityLog>> =
@@ -339,7 +412,10 @@ class OmShivaViewModel(
         }.toSafeList(emptyList(), "activityLogs")
 
     val appVersions: StateFlow<List<AppVersion>> =
-        communityRepo.observeAppVersions().toSafeList(emptyList(), "appVersions")
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else communityRepo.observeAppVersions()
+        }.toSafeList(emptyList(), "appVersions")
 
     val backups: StateFlow<List<BackupRecord>> =
         accessContext.flatMapLatest { ctx ->
@@ -347,6 +423,8 @@ class OmShivaViewModel(
         }.toSafeList(emptyList(), "backups")
 
     private var lastAutoCheckedRepo: String = ""
+    private var reconciledFinesOnce: Boolean = false
+    private var syncedDirectoryOnce: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -363,6 +441,34 @@ class OmShivaViewModel(
                     checkGitHubLatestRelease(repo, silent = true)
                 }
             }
+        }
+        viewModelScope.launch {
+            accessContext.collect { ctx ->
+                val canSyncDir = ctx.isApprovedMemberAccess &&
+                    (ctx.has(OrgPermission.MANAGE_MEMBERS) || ctx.has(OrgPermission.APPROVE_MEMBERS))
+                if (canSyncDir && !syncedDirectoryOnce) {
+                    syncedDirectoryOnce = true
+                    runCatching { coreRepo.syncPublicMemberDirectory() }
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(accessContext, monthlyChandaList) { ctx, recs -> ctx to recs }
+                .collect { (ctx, recs) ->
+                    val canReconcile = ctx.isApprovedMemberAccess && (
+                        ctx.has(OrgPermission.MANAGE_FINANCE) ||
+                            ctx.has(OrgPermission.APPROVE_TRANSACTIONS) ||
+                            ctx.has(OrgPermission.MANAGE_DONATIONS)
+                        )
+                    if (canReconcile && recs.isNotEmpty() && !reconciledFinesOnce) {
+                        reconciledFinesOnce = true
+                        monthlyChandaRepo.reconcileOverdueFinesAndReminders(
+                            records = recs,
+                            settings = paymentSettings.value,
+                            isAdmin = true
+                        )
+                    }
+                }
         }
     }
 
@@ -424,14 +530,121 @@ class OmShivaViewModel(
         }
     }
 
+    fun refreshAccountState() {
+        viewModelScope.launch {
+            val user = Firebase.auth.currentUser
+            if (user != null && user.uid == currentUserId) {
+                runCatching { user.reload().await() }
+                coreRepo.ensureUserAccount(user, language.value.code)
+            }
+        }
+    }
+
+    fun syncLinkedAccount() {
+        viewModelScope.launch {
+            val user = Firebase.auth.currentUser ?: return@launch
+            val res = coreRepo.syncAuthProvidersAfterLink(user)
+            _actionMessage.value = res.fold(
+                onSuccess = { "অ্যাকাউন্ট সফলভাবে সংযুক্ত (Link) করা হয়েছে।" },
+                onFailure = { it.localizedMessage ?: "Failed to sync linked provider" }
+            )
+        }
+    }
+
+    fun submitRegistration(
+        member: MemberProfile,
+        memberPhotoUri: Uri?,
+        docPhotoUri: Uri?,
+        isResubmission: Boolean
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            var finalPhoto = member.photoUrl
+            if (memberPhotoUri != null) {
+                val up = communityRepo.prepareFirestoreImage("members", memberPhotoUri)
+                if (up.isFailure) {
+                    _isBusy.value = false
+                    _actionMessage.value = "Photo error: ${up.exceptionOrNull()?.localizedMessage ?: "Failed to process member photo"}"
+                    return@launch
+                }
+                finalPhoto = up.getOrNull().orEmpty()
+            }
+            var finalDocPhoto = member.documentImageUrl
+            if (docPhotoUri != null) {
+                val upDoc = communityRepo.prepareFirestoreImage("documents", docPhotoUri)
+                if (upDoc.isFailure) {
+                    _isBusy.value = false
+                    _actionMessage.value = "Document photo error: ${upDoc.exceptionOrNull()?.localizedMessage ?: "Failed to process document"}"
+                    return@launch
+                }
+                finalDocPhoto = upDoc.getOrNull().orEmpty()
+            }
+            val res = coreRepo.submitMemberRegistration(
+                member.copy(photoUrl = finalPhoto, documentImageUrl = finalDocPhoto),
+                isResubmission = isResubmission
+            )
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { "নিবন্ধন তথ্য জমা হয়েছে। অ্যাডমিন অনুমোদনের পর অ্যাপে প্রবেশ করতে পারবেন।" },
+                onFailure = { it.localizedMessage ?: "Registration submission failed" }
+            )
+        }
+    }
+
+    fun reviewRegistration(
+        targetUid: String,
+        memberId: String,
+        approve: Boolean,
+        rejectionReason: String = "",
+        suspend: Boolean = false
+    ) {
+        val msg = when {
+            suspend -> "অ্যাকাউন্ট স্থগিত করা হয়েছে"
+            approve -> "সদস্য নিবন্ধন অনুমোদিত হয়েছে"
+            else -> "সদস্য নিবন্ধন বাতিল করা হয়েছে"
+        }
+        runAction(msg) {
+            coreRepo.reviewMemberRegistration(targetUid, memberId, approve, rejectionReason, suspend)
+        }
+    }
+
     fun updateMemberApproval(member: MemberProfile, approvalStatus: String, status: String) {
         runAction("Updated member status") {
             coreRepo.updateMemberApprovalAndStatus(member.id, member.userId, approvalStatus, status)
         }
     }
 
-    suspend fun verifyMemberQr(memberId: String, qrToken: String): Result<MemberProfile?> {
-        return coreRepo.verifyMemberByQr(memberId, qrToken)
+    fun syncDirectoryAndStats() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = coreRepo.syncPublicMemberDirectory()
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { count -> "$count জন সদস্যের ডিরেক্টরি ও পরিসংখ্যান সিঙ্ক হয়েছে" },
+                onFailure = { it.localizedMessage ?: "Directory sync failed" }
+            )
+        }
+    }
+
+    suspend fun verifyMemberQr(
+        memberId: String,
+        membershipNumber: String,
+        qrToken: String
+    ): Result<com.example.model.VerifiedMemberCardResult?> {
+        return coreRepo.verifyMemberByQr(memberId, membershipNumber, qrToken)
+    }
+
+    fun updateMyCardPhoto(currentMember: MemberProfile?, photoUri: Uri) {
+        val ctx = accessContext.value
+        val base = currentMember ?: MemberProfile(
+            userId = currentUserId,
+            fullName = ctx.userAccount?.displayName?.ifBlank { "Om Shiva Member" } ?: "Om Shiva Member",
+            email = ctx.userAccount?.email.orEmpty(),
+            phone = ctx.userAccount?.phone.orEmpty(),
+            status = if (ctx.isApprovedMemberAccess) "ACTIVE" else "INACTIVE",
+            approvalStatus = if (ctx.isApprovedMemberAccess) "APPROVED" else "PENDING"
+        )
+        saveMember(base, photoUri)
     }
 
     fun assignAdminRole(targetUid: String, displayName: String, role: OrgRole, permissions: List<String>, active: Boolean) {
@@ -536,51 +749,91 @@ class OmShivaViewModel(
                 }
                 qrUrl = up.getOrNull().orEmpty()
             }
-            val res = financeRepo.savePaymentSettings(settings.copy(paymentQrImageUrl = qrUrl))
+            val res = monthlyChandaRepo.savePaymentSettings(settings.copy(paymentQrImageUrl = qrUrl))
             _isBusy.value = false
             _actionMessage.value = res.fold(
-                onSuccess = { "Payment & QR settings saved" },
+                onSuccess = { "bKash ও বাংলা QR পেমেন্ট সেটিংস সংরক্ষিত হয়েছে" },
                 onFailure = { it.localizedMessage ?: "Failed to save payment settings" }
             )
         }
     }
 
-    fun generateMonthlyChandaForMonth(monthKey: String, monthLabel: String, amount: Double) {
+    fun generateMonthlyChandaForMonth(monthKey: String, monthLabel: String, amount: Double, dueDay: Int = 10) {
         val members = (membersState.value as? UiState.Success)?.data ?: emptyList()
         viewModelScope.launch {
             _isBusy.value = true
-            val res = financeRepo.generateMonthlyChandaBatch(monthKey, monthLabel, amount, members)
+            val res = monthlyChandaRepo.generateMonthlyChandaBatch(monthKey, monthLabel, amount, dueDay, members)
             _isBusy.value = false
             _actionMessage.value = res.fold(
                 onSuccess = { count ->
-                    if (count > 0) "Generated dues for $count members ($monthLabel)"
-                    else "All active approved members already have an entry for $monthLabel"
+                    if (count > 0) "$count জন সদস্যের জন্য $monthLabel কিস্তি তৈরি হয়েছে"
+                    else "$monthLabel মাসের কিস্তি ইতিমধ্যে সকলের জন্য তৈরি রয়েছে"
                 },
                 onFailure = { it.localizedMessage ?: "Failed to generate monthly chanda" }
             )
         }
     }
 
-    fun saveMonthlyChanda(record: MonthlyChandaRecord) {
+    fun saveMonthlyChanda(record: MonthlyChandaRecord, screenshotUri: Uri? = null) {
         val ctx = accessContext.value
         val isAdminAction = ctx.has(OrgPermission.MANAGE_FINANCE) ||
             ctx.has(OrgPermission.APPROVE_TRANSACTIONS) ||
             ctx.has(OrgPermission.MANAGE_DONATIONS)
-        val msg = if (isAdminAction) "Monthly Chanda record saved" else "Payment submitted for admin verification"
-        runAction(msg) {
-            financeRepo.saveMonthlyChanda(record, isAdminAction)
+        viewModelScope.launch {
+            _isBusy.value = true
+            var finalScreenshot = record.screenshotUrl
+            if (screenshotUri != null) {
+                val up = communityRepo.prepareFirestoreImage("chanda_receipts", screenshotUri)
+                if (up.isFailure) {
+                    _isBusy.value = false
+                    _actionMessage.value = "Screenshot error: ${up.exceptionOrNull()?.localizedMessage ?: "Failed to process image"}"
+                    return@launch
+                }
+                finalScreenshot = up.getOrNull().orEmpty()
+            }
+            val res = monthlyChandaRepo.saveMonthlyChanda(
+                record = record.copy(screenshotUrl = finalScreenshot),
+                isAdminAction = isAdminAction,
+                settings = paymentSettings.value
+            )
+            _isBusy.value = false
+            val msg = if (isAdminAction) "মাসিক চাঁদার হিসাব সংরক্ষিত হয়েছে" else "পেমেন্ট প্রমাণ অ্যাডমিন যাচাইয়ের জন্য জমা দেওয়া হয়েছে"
+            _actionMessage.value = res.fold(
+                onSuccess = { msg },
+                onFailure = { it.localizedMessage ?: "Failed to save payment" }
+            )
         }
     }
 
-    fun verifyMonthlyChanda(record: MonthlyChandaRecord, approve: Boolean) {
-        runAction(if (approve) "Chanda payment verified" else "Marked as due again") {
-            financeRepo.verifyMonthlyChanda(record, approve)
+    fun verifyMonthlyChanda(record: MonthlyChandaRecord, approve: Boolean, rejectionReason: String = "") {
+        runAction(if (approve) "চাঁদা পেমেন্ট অনুমোদিত হয়েছে" else "পেমেন্ট বাতিল করে বকেয়া হিসেবে চিহ্নিত করা হয়েছে") {
+            monthlyChandaRepo.verifyMonthlyChanda(record, approve, rejectionReason)
+        }
+    }
+
+    fun waiveMonthlyChandaFine(record: MonthlyChandaRecord, reason: String) {
+        runAction("জরিমানা মওকুফ করা হয়েছে") {
+            monthlyChandaRepo.waiveMonthlyChandaFine(record, reason)
+        }
+    }
+
+    fun reconcileFinesManually() {
+        val ctx = accessContext.value
+        val canReconcile = ctx.has(OrgPermission.MANAGE_FINANCE) ||
+            ctx.has(OrgPermission.APPROVE_TRANSACTIONS) ||
+            ctx.has(OrgPermission.MANAGE_DONATIONS)
+        runAction("বকেয়া জরিমানা ও রিমাইন্ডার আপডেট সম্পন্ন") {
+            monthlyChandaRepo.reconcileOverdueFinesAndReminders(
+                records = monthlyChandaList.value,
+                settings = paymentSettings.value,
+                isAdmin = canReconcile
+            )
         }
     }
 
     fun deleteMonthlyChanda(dueId: String) {
         runAction("Chanda record removed") {
-            financeRepo.deleteMonthlyChanda(dueId)
+            monthlyChandaRepo.deleteMonthlyChanda(dueId)
         }
     }
 

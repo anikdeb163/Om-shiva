@@ -246,6 +246,18 @@ test("Poll voting enforces unique pollId_uid document and rejects duplicate vote
   const now = new Date(Date.now() - 5000);
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Devi",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
     await db.collection("polls").doc("poll_1").set({
       question: "Durga Puja Prasad Distribution Time?",
       options: ["12:30 PM", "1:30 PM"],
@@ -322,6 +334,7 @@ test("Configured Super Admin UID has full administrative control and cannot be m
       role: "SUPER_ADMIN",
       accountStatus: "ACTIVE",
       approvalStatus: "APPROVED",
+      registrationCompleted: true,
       preferredLanguage: "bn",
       notificationsEnabled: true,
       createdAt: now,
@@ -395,25 +408,150 @@ test("Configured Super Admin UID has full administrative control and cannot be m
   await assertFails(aliceDb.collection("backups").get());
 });
 
-test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifications enforce role & owner bounds", async () => {
+test("Pending/rejected users are gated out of protected collections and duplicate identity claims are blocked", async () => {
   const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Pending Alice",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "PENDING",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Rejected Bob",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "REJECTED",
+      registrationCompleted: true,
+      rejectionReason: "Unclear NID image",
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("members").doc(`mem_${BOB_UID}`).set({
+      userId: BOB_UID,
+      membershipNumber: "OS-2026-999",
+      fullName: "Rejected Bob",
+      bloodGroup: "A+",
+      phone: "+8801712345678",
+      documentType: "NID",
+      documentNumber: "1234567890",
+      documentImageUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      rejectionReason: "Unclear NID image",
+      status: "INACTIVE",
+      approvalStatus: "REJECTED",
+      category: "GENERAL",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Pending Alice CANNOT read app_config, funds, notices, or events
+  await assertFails(aliceDb.collection("app_config").doc("payment_settings").get());
+  await assertFails(aliceDb.collection("funds").get());
+  await assertFails(aliceDb.collection("notices").get());
+  await assertFails(aliceDb.collection("events").get());
+
+  // Alice creates a phone identity claim; Bob CANNOT overwrite or hijack Alice's claim
+  await assertSucceeds(
+    aliceDb.collection("identity_claims").doc("phone_1711111111").set({
+      ownerUid: ALICE_UID,
+      type: "PHONE",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("identity_claims").doc("phone_1711111111").set({
+      ownerUid: BOB_UID,
+      type: "PHONE",
+      createdAt: now,
+    })
+  );
+
+  // Rejected Bob CAN resubmit own member & user registration as PENDING (cannot self-approve)
+  await assertSucceeds(
+    bobDb.collection("members").doc(`mem_${BOB_UID}`).update({
+      documentImageUrl: "data:image/jpeg;base64,/9j/NEWCLEAR",
+      approvalStatus: "PENDING",
+      rejectionReason: "",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      approvalStatus: "PENDING",
+      rejectionReason: "",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).update({
+      approvalStatus: "APPROVED",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+});
+
+test("Monthly Chanda, bKash QR settings, Unique Transactions, Area Collections (including ৳0), and Notifications enforce role & owner bounds", async () => {
+  const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Approved Alice",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Approved Bob",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
   const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  // Super Admin can save bank + QR payment settings
+  // Super Admin can save bKash + Bangla QR + dueDay/fine settings
   await assertSucceeds(
     superAdminDb.collection("app_config").doc("payment_settings").set({
       configType: "PAYMENT_SETTINGS",
       defaultMonthlyChanda: 250,
+      installmentDueDay: 10,
+      fineAmountPerInstallment: 10,
       bkashNumber: "01700000000",
-      bankAccountNumber: "1234567890",
       paymentQrImageUrl: "data:image/jpeg;base64,/9j/4AAQ",
       updatedAt: now,
     })
   );
 
-  // Ordinary user can read payment settings, cannot overwrite them
+  // Approved user can read payment settings, cannot overwrite them
   await assertSucceeds(aliceDb.collection("app_config").doc("payment_settings").get());
   await assertFails(
     aliceDb.collection("app_config").doc("payment_settings").set({
@@ -424,7 +562,7 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
     })
   );
 
-  // Super Admin generates DUE monthly chanda for Alice
+  // Super Admin generates DUE monthly chanda for Alice with a ৳10 fine
   await assertSucceeds(
     superAdminDb.collection("monthly_dues").doc("chanda_m1_2026-12").set({
       memberId: "m1",
@@ -436,9 +574,17 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
       monthLabel: "December 2026",
       amount: 250,
       paidAmount: 0,
-      status: "DUE",
+      fineAmount: 10,
+      fineApplied: true,
+      fineWaived: false,
+      fineWaiveReason: "",
+      fineWaivedByUid: "",
+      dueDateMillis: Date.now() - 86400000,
+      status: "OVERDUE",
       paymentMethod: "",
       transactionId: "",
+      screenshotUrl: "",
+      rejectionReason: "",
       receiptNumber: "",
       notes: "",
       paidAtMillis: 0,
@@ -449,24 +595,56 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
     })
   );
 
-  // Alice can read own chanda list, cannot list all members' chanda or mark self PAID
+  // Alice can read own chanda list, cannot waive own fine or mark self APPROVED/PAID
   await assertSucceeds(aliceDb.collection("monthly_dues").where("memberUid", "==", ALICE_UID).get());
   await assertFails(aliceDb.collection("monthly_dues").get());
   await assertFails(
     aliceDb.collection("monthly_dues").doc("chanda_m1_2026-12").update({
-      status: "PAID",
+      status: "APPROVED",
+      paidAmount: 260,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("monthly_dues").doc("chanda_m1_2026-12").update({
+      fineWaived: true,
+      fineAmount: 0,
+      status: "PENDING",
       paidAmount: 250,
+      paymentMethod: "BKASH",
+      transactionId: "TXN998877",
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Alice CAN submit PENDING_VERIFICATION with transactionId; Bob cannot touch Alice's record
+  // Alice CAN reserve unique transaction ID and submit PENDING payment with screenshot
+  await assertSucceeds(
+    aliceDb.collection("used_transactions").doc("BKTXN998877").set({
+      transactionId: "BKTXN998877",
+      dueId: "chanda_m1_2026-12",
+      ownerUid: ALICE_UID,
+      amount: 260,
+      status: "PENDING",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("used_transactions").doc("BKTXN998877").set({
+      transactionId: "BKTXN998877",
+      dueId: "chanda_m2_2026-12",
+      ownerUid: BOB_UID,
+      amount: 250,
+      status: "PENDING",
+      createdAt: now,
+    })
+  );
   await assertSucceeds(
     aliceDb.collection("monthly_dues").doc("chanda_m1_2026-12").update({
-      paidAmount: 250,
-      status: "PENDING_VERIFICATION",
+      paidAmount: 260,
+      status: "PENDING",
       paymentMethod: "BKASH",
-      transactionId: "TXN998877",
+      transactionId: "BKTXN998877",
+      screenshotUrl: "data:image/jpeg;base64,/9j/4AAQ",
       notes: "Paid via bKash",
       paidAtMillis: Date.now() - 1000,
       recordedByUid: ALICE_UID,
@@ -475,13 +653,13 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
   );
   await assertFails(bobDb.collection("monthly_dues").doc("chanda_m1_2026-12").get());
 
-  // Super Admin can create, edit, and delete area campaigns and entries; ordinary users cannot access area_collections PII
+  // Super Admin can create ৳0 area collection entry; ordinary users cannot access area_collections PII
   await assertSucceeds(
     superAdminDb.collection("area_campaigns").doc("area_1").set({
       areaName: "Uttar Para",
       campaignTitle: "Puja Area Chanda",
       targetAmount: 50000,
-      collectedAmount: 1000,
+      collectedAmount: 0,
       entryCount: 1,
       collectorName: "Anik",
       status: "ACTIVE",
@@ -492,16 +670,16 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
     })
   );
   await assertSucceeds(
-    superAdminDb.collection("area_collections").doc("entry_1").set({
+    superAdminDb.collection("area_collections").doc("entry_zero").set({
       campaignId: "area_1",
       areaName: "Uttar Para",
       donorName: "Ramesh Pal",
       phone: "01722222222",
       houseOrShop: "Pal Store",
-      amount: 1000,
+      amount: 0,
       paymentMethod: "CASH",
       receiptNumber: "AREA-1001",
-      notes: "",
+      notes: "Will donate later",
       collectedByUid: SUPER_ADMIN_UID,
       collectedByName: "Super Admin",
       dateMillis: Date.now() - 1000,
@@ -510,7 +688,7 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
     })
   );
   await assertFails(aliceDb.collection("area_collections").get());
-  await assertSucceeds(superAdminDb.collection("area_collections").doc("entry_1").delete());
+  await assertSucceeds(superAdminDb.collection("area_collections").doc("entry_zero").delete());
   await assertSucceeds(superAdminDb.collection("area_campaigns").doc("area_1").delete());
 
   // Targeted personal notification works for recipient UID only
@@ -530,4 +708,248 @@ test("Monthly Chanda, Payment QR settings, Area Collections, and Personal Notifi
   await assertSucceeds(aliceDb.collection("notifications").where("targetUid", "==", ALICE_UID).get());
   await assertFails(bobDb.collection("notifications").where("targetUid", "==", ALICE_UID).get());
 });
+
+test("Approved members can view sanitized member_directory without accessing private members PII", async () => {
+  const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Approved Alice",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("members").doc(`mem_${ALICE_UID}`).set({
+      userId: ALICE_UID,
+      membershipNumber: "OS-2026-101",
+      fullName: "Alice Devi",
+      bloodGroup: "O+",
+      phone: "+8801711000101",
+      status: "ACTIVE",
+      approvalStatus: "APPROVED",
+      category: "GENERAL",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("members").doc(`mem_${BOB_UID}`).set({
+      userId: BOB_UID,
+      membershipNumber: "OS-2026-102",
+      fullName: "Bob Das",
+      bloodGroup: "B+",
+      phone: "+8801711000102",
+      documentNumber: "1990123456",
+      presentAddress: "Dhaka, Bangladesh",
+      status: "ACTIVE",
+      approvalStatus: "APPROVED",
+      category: "LIFETIME",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("member_directory").doc(`mem_${BOB_UID}`).set({
+      userId: BOB_UID,
+      membershipNumber: "OS-2026-102",
+      fullName: "Bob Das",
+      bloodGroup: "B+",
+      photoUrl: "",
+      category: "LIFETIME",
+      status: "ACTIVE",
+      approvalStatus: "APPROVED",
+      joiningDate: "2026-01-15",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
+
+  // Approved Alice CAN list and get sanitized member_directory
+  await assertSucceeds(aliceDb.collection("member_directory").get());
+  await assertSucceeds(aliceDb.collection("member_directory").doc(`mem_${BOB_UID}`).get());
+
+  // Approved Alice still CANNOT read Bob's private members doc
+  await assertFails(aliceDb.collection("members").doc(`mem_${BOB_UID}`).get());
+
+  // Approved Alice CANNOT write sensitive PII fields into member_directory or edit Bob's directory card
+  await assertFails(
+    aliceDb.collection("member_directory").doc(`mem_${ALICE_UID}`).set({
+      userId: ALICE_UID,
+      membershipNumber: "OS-2026-101",
+      fullName: "Alice Devi",
+      bloodGroup: "O+",
+      phone: "+8801711000101",
+      category: "GENERAL",
+      status: "ACTIVE",
+      approvalStatus: "APPROVED",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("member_directory").doc(`mem_${BOB_UID}`).update({
+      fullName: "Tampered Bob",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Alice CAN self-create sanitized directory entry for her own approved member doc
+  await assertSucceeds(
+    aliceDb.collection("member_directory").doc(`mem_${ALICE_UID}`).set({
+      userId: ALICE_UID,
+      membershipNumber: "OS-2026-101",
+      fullName: "Alice Devi",
+      bloodGroup: "O+",
+      photoUrl: "",
+      category: "GENERAL",
+      status: "ACTIVE",
+      approvalStatus: "APPROVED",
+      joiningDate: "2026-02-01",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Super Admin CAN sync/update any member_directory entry cleanly
+  await assertSucceeds(
+    superAdminDb.collection("member_directory").doc(`mem_${BOB_UID}`).update({
+      category: "FOUNDER",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+});
+
+test("Super Admin and APPROVE_MEMBERS admin can approve pending registration while delegated admin cannot equal Super Admin", async () => {
+  const now = new Date(Date.now() - 4000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("administrators").doc(SECRETARY_UID).set({
+      userId: SECRETARY_UID,
+      displayName: "Secretary Admin",
+      role: "GENERAL_SECRETARY",
+      permissions: ["APPROVE_MEMBERS", "MANAGE_MEMBERS"],
+      active: true,
+      assignedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Pending Alice",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "PENDING",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("members").doc(`mem_${ALICE_UID}`).set({
+      userId: ALICE_UID,
+      membershipNumber: "OS-2026-201",
+      fullName: "Pending Alice",
+      bloodGroup: "A+",
+      phone: "+8801711223344",
+      status: "INACTIVE",
+      approvalStatus: "PENDING",
+      category: "GENERAL",
+      qrToken: "qr_alice_201",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
+  const secretaryDb = testEnv.authenticatedContext(SECRETARY_UID).firestore();
+
+  // Super Admin CANNOT assign SUPER_ADMIN role in /administrators (must always be lower authority)
+  await assertFails(
+    superAdminDb.collection("administrators").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Fake Super",
+      role: "SUPER_ADMIN",
+      permissions: ["MANAGE_MEMBERS"],
+      active: true,
+      assignedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Delegated admin CAN approve pending user, member, sync directory, and send approval notification
+  await assertSucceeds(
+    secretaryDb.collection("users").doc(ALICE_UID).update({
+      approvalStatus: "APPROVED",
+      accountStatus: "ACTIVE",
+      registrationCompleted: true,
+      rejectionReason: "",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    secretaryDb.collection("members").doc(`mem_${ALICE_UID}`).update({
+      approvalStatus: "APPROVED",
+      status: "ACTIVE",
+      rejectionReason: "",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    secretaryDb.collection("member_directory").doc(`mem_${ALICE_UID}`).set({
+      userId: ALICE_UID,
+      membershipNumber: "OS-2026-201",
+      fullName: "Pending Alice",
+      bloodGroup: "A+",
+      photoUrl: "",
+      category: "GENERAL",
+      status: "ACTIVE",
+      approvalStatus: "APPROVED",
+      joiningDate: "2026-03-01",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    secretaryDb.collection("notifications").doc("notif_alice_approved").set({
+      title: "Registration Approved",
+      body: "Your registration has been approved.",
+      category: "GENERAL",
+      targetType: "USER",
+      targetUid: ALICE_UID,
+      targetRole: "",
+      readByUids: [],
+      sentByUid: SECRETARY_UID,
+      createdAt: now,
+    })
+  );
+
+  // Delegated admin CANNOT suspend another administrator or Super Admin
+  await assertFails(
+    secretaryDb.collection("users").doc(SUPER_ADMIN_UID).update({
+      accountStatus: "SUSPENDED",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(
+    secretaryDb.collection("administrators").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Escalated",
+      role: "PRESIDENT",
+      permissions: ["MANAGE_MEMBERS"],
+      active: true,
+      assignedByUid: SECRETARY_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+
+
 
