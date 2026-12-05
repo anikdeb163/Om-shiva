@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -36,6 +37,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.localization.LocalAppStrings
@@ -105,6 +108,9 @@ fun NoticesAndNotificationsScreen(
 
     val canPublishNotice = access.has(OrgPermission.MANAGE_NOTICES)
     val canSendNotif = access.has(OrgPermission.MANAGE_NOTIFICATIONS) || access.has(OrgPermission.MANAGE_NOTICES)
+    val unreadCount = remember(notifications, vm.currentUserId) {
+        notifications.count { !it.readByUids.contains(vm.currentUserId) }
+    }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -114,7 +120,22 @@ fun NoticesAndNotificationsScreen(
 
     Scaffold(
         containerColor = IvoryBackground,
-        topBar = { OmTopBar(title = if (selectedTab == 0) strings.noticesTitle else strings.notificationsTitle, onBack = onBack) },
+        topBar = {
+            OmTopBar(
+                title = if (selectedTab == 0) strings.noticesTitle else strings.notificationsTitle,
+                onBack = onBack,
+                actions = {
+                    if (selectedTab == 1 && unreadCount > 0) {
+                        IconButton(
+                            onClick = { vm.markAllNotificationsRead() },
+                            modifier = Modifier.testTag("topbar_mark_all_read_btn")
+                        ) {
+                            Icon(Icons.Default.DoneAll, contentDescription = "সব পড়েছি", tint = RoyalBlueAccent)
+                        }
+                    }
+                }
+            )
+        },
         floatingActionButton = {
             if (selectedTab == 0 && canPublishNotice) {
                 FloatingActionButton(onClick = { showNoticeDialog = true }, containerColor = SaffronPrimary, contentColor = Color.White) {
@@ -180,6 +201,29 @@ fun NoticesAndNotificationsScreen(
                 if (notifications.isEmpty()) {
                     EmptyStateView(strings.noDataYet)
                 } else {
+                    if (unreadCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "অপঠিত নোটিফিকেশন: $unreadCount টি",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = SaffronPrimary
+                            )
+                            OutlinedButton(
+                                onClick = { vm.markAllNotificationsRead() },
+                                modifier = Modifier.testTag("mark_all_notifications_read_btn")
+                            ) {
+                                Icon(Icons.Default.DoneAll, contentDescription = null, tint = RoyalBlueAccent)
+                                Spacer(Modifier.width(6.dp))
+                                Text("সব পড়েছি")
+                            }
+                        }
+                    }
                     LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(notifications, key = { it.id }) { notif ->
                             val isRead = notif.readByUids.contains(vm.currentUserId)

@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,9 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -46,7 +43,6 @@ import com.example.viewmodel.AccessContext
 import com.example.viewmodel.OmShivaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.EmailAuthProvider
-import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -70,7 +66,6 @@ fun AccountLinkingCard(
 
     var isLinking by remember { mutableStateOf(false) }
     var showEmailLinkDialog by remember { mutableStateOf(false) }
-    var showPhoneLinkDialog by remember { mutableStateOf(false) }
 
     OmCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -80,7 +75,7 @@ fun AccountLinkingCard(
                 Text("সংযুক্ত লগইন মাধ্যম (Account Linking)", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
             }
             Text(
-                "আপনার একই অ্যাকাউন্টে Google, Gmail/Password এবং Phone নম্বর যুক্ত রাখুন—যেকোনো একটি দিয়ে লগইন করতে পারবেন।",
+                "আপনার একই অ্যাকাউন্টে Google এবং Gmail/Password যুক্ত রাখুন—যেকোনো একটি দিয়ে লগইন করতে পারবেন।",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -126,15 +121,6 @@ fun AccountLinkingCard(
                 enabled = !isLinking,
                 testTag = "link_email_button",
                 onLinkClick = { showEmailLinkDialog = true }
-            )
-
-            ProviderLinkRow(
-                label = "মোবাইল নম্বর (+880 OTP)",
-                isLinked = linkedProviders.contains("phone"),
-                actionLabel = "ফোন নম্বর লিংক করুন",
-                enabled = !isLinking,
-                testTag = "link_phone_button",
-                onLinkClick = { showPhoneLinkDialog = true }
             )
         }
     }
@@ -202,113 +188,6 @@ fun AccountLinkingCard(
             },
             dismissButton = {
                 TextButton(enabled = !isLinking, onClick = { showEmailLinkDialog = false }) { Text(strings.cancel) }
-            }
-        )
-    }
-
-    if (showPhoneLinkDialog) {
-        var phone by remember { mutableStateOf(access.userAccount?.phone.orEmpty()) }
-        var verificationId by remember { mutableStateOf<String?>(null) }
-        var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
-        var otpCode by remember { mutableStateOf("") }
-        var localError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { if (!isLinking) showPhoneLinkDialog = false },
-            title = { Text("মোবাইল নম্বর (+880) লিংক করুন") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        enabled = verificationId == null,
-                        label = { Text("মোবাইল নম্বর (017XXXXXXXX) *") },
-                        leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (verificationId != null) {
-                        OutlinedTextField(
-                            value = otpCode,
-                            onValueChange = { otpCode = it },
-                            label = { Text("৬ সংখ্যার OTP কোড *") },
-                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (localError != null) {
-                        Text(localError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                if (verificationId == null) {
-                    Button(
-                        enabled = !isLinking && phone.trim().length >= 10,
-                        onClick = {
-                            val act = context as? Activity
-                            if (act == null) {
-                                localError = "Activity খুঁজে পাওয়া যায়নি।"
-                                return@Button
-                            }
-                            isLinking = true
-                            localError = null
-                            PhoneAuthHelper.startVerification(
-                                activity = act,
-                                rawPhone = phone,
-                                resendToken = resendToken,
-                                onCodeSent = { verId, token ->
-                                    verificationId = verId
-                                    resendToken = token
-                                    isLinking = false
-                                },
-                                onAutoVerified = { cred ->
-                                    scope.launch {
-                                        try {
-                                            Firebase.auth.currentUser?.linkWithCredential(cred)?.await()
-                                            refreshTick++
-                                            vm.syncLinkedAccount()
-                                            showPhoneLinkDialog = false
-                                        } catch (e: Exception) {
-                                            localError = PhoneAuthHelper.mapFirebaseAuthError(e)
-                                        } finally {
-                                            isLinking = false
-                                        }
-                                    }
-                                },
-                                onError = { msg ->
-                                    localError = msg
-                                    isLinking = false
-                                }
-                            )
-                        }
-                    ) { Text("OTP পাঠান") }
-                } else {
-                    Button(
-                        enabled = !isLinking && otpCode.trim().length >= 6,
-                        onClick = {
-                            isLinking = true
-                            localError = null
-                            scope.launch {
-                                try {
-                                    val cred = PhoneAuthHelper.buildCredential(verificationId!!, otpCode)
-                                    Firebase.auth.currentUser?.linkWithCredential(cred)?.await()
-                                    refreshTick++
-                                    vm.syncLinkedAccount()
-                                    showPhoneLinkDialog = false
-                                } catch (e: Exception) {
-                                    localError = PhoneAuthHelper.mapFirebaseAuthError(e)
-                                } finally {
-                                    isLinking = false
-                                }
-                            }
-                        }
-                    ) { Text("OTP যাচাই ও লিংক করুন") }
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !isLinking, onClick = { showPhoneLinkDialog = false }) { Text(strings.cancel) }
             }
         )
     }

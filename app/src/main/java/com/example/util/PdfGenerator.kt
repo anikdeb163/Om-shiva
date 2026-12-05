@@ -26,6 +26,8 @@ import androidx.core.content.FileProvider
 import com.example.model.AreaCampaign
 import com.example.model.AreaCollectionEntry
 import com.example.model.DonationRecord
+import com.example.model.FinanceExpense
+import com.example.model.FinanceIncome
 import com.example.model.LedgerTransaction
 import com.example.model.MemberProfile
 import com.example.model.MonthlyChandaRecord
@@ -44,7 +46,30 @@ import java.util.Locale
 
 object PdfGenerator {
 
+    private data class PdfTableColumn(
+        val title: String,
+        val width: Float,
+        val align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+    )
+
     private val dateFmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
+    private val shortDateFmt = SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH)
+    private val bnDigits = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
+
+    private fun toBnDigits(raw: String): String = buildString(raw.length) {
+        for (ch in raw) {
+            if (ch in '0'..'9') append(bnDigits[ch - '0']) else append(ch)
+        }
+    }
+
+    private fun formatBnTaka(amount: Double): String {
+        val num = if (kotlin.math.abs(amount - amount.toLong().toDouble()) < 0.005) {
+            String.format(Locale.ENGLISH, "%,d", amount.toLong())
+        } else {
+            String.format(Locale.ENGLISH, "%,.2f", amount)
+        }
+        return "৳ ${toBnDigits(num)}"
+    }
 
     private fun drawWrappedText(
         canvas: Canvas,
@@ -105,91 +130,200 @@ object PdfGenerator {
         netBalance: Double,
         transactions: List<LedgerTransaction>
     ): Result<File> = runCatching {
-        val doc = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        var pageNum = 1
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-        var canvas = page.canvas
-        var y = drawHeader(canvas, "Om Shiva — $reportTitle", "Generated: ${dateFmt.format(Date())}")
-
-        val boldPaint = TextPaint().apply { color = Color.BLACK; textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
-        val bodyPaint = TextPaint().apply { color = Color.DKGRAY; textSize = 10.5f; isAntiAlias = true }
-
-        canvas.drawText("Verified Income: ₹${String.format(Locale.ENGLISH, "%.2f", totalIncome)}", 40f, y, boldPaint)
-        y += 16f
-        canvas.drawText("Verified Expenses: ₹${String.format(Locale.ENGLISH, "%.2f", totalExpense)}", 40f, y, boldPaint)
-        y += 16f
-        canvas.drawText("Net Fund Balance: ₹${String.format(Locale.ENGLISH, "%.2f", netBalance)}", 40f, y, boldPaint)
-        y += 24f
-
-        transactions.forEachIndexed { idx, tx ->
-            if (y > pageHeight - 70) {
-                doc.finishPage(page)
-                pageNum++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-                canvas = page.canvas
-                y = drawHeader(canvas, "Om Shiva — $reportTitle (Cont.)", "Page $pageNum")
-            }
-            val dateStr = if (tx.dateMillis > 0) dateFmt.format(Date(tx.dateMillis)) else "-"
-            y = drawWrappedText(canvas, "${idx + 1}. [${tx.type}] ${tx.referenceNumber} — ₹${tx.amount} (${tx.approvalStatus})", 40f, y, 515, boldPaint)
-            y = drawWrappedText(canvas, "   ${tx.category} | $dateStr | ${tx.description}", 40f, y, 515, bodyPaint)
-            y += 6f
+        val columns = listOf(
+            PdfTableColumn("নং", 34f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("ধরন / খাত", 112f),
+            PdfTableColumn("বিবরণ ও রেফারেন্স", 172f),
+            PdfTableColumn("তারিখ", 68f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("অবস্থা", 57f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("টাকা (৳)", 80f, Layout.Alignment.ALIGN_OPPOSITE)
+        )
+        val rows = transactions.mapIndexed { idx, tx ->
+            val dateStr = if (tx.dateMillis > 0L) shortDateFmt.format(Date(tx.dateMillis)) else "-"
+            val typeLabel = if (tx.type == "INCOME") "আয়" else "ব্যয়"
+            val descText = listOfNotNull(
+                tx.description.takeIf { it.isNotBlank() },
+                tx.referenceNumber.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
+            listOf(
+                toBnDigits((idx + 1).toString().padStart(2, '0')),
+                "$typeLabel • ${tx.category.replace('_', ' ')}",
+                descText.ifBlank { "-" },
+                dateStr,
+                tx.approvalStatus,
+                formatBnTaka(tx.amount)
+            )
         }
-        doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_finance_report_${System.currentTimeMillis()}.pdf")
+        val summaryLines = listOf(
+            "মোট যাচাইকৃত আয়: ${formatBnTaka(totalIncome)}   |   মোট যাচাইকৃত ব্যয়: ${formatBnTaka(totalExpense)}",
+            "নিট তহবিল ব্যালেন্স: ${formatBnTaka(netBalance)}   |   মোট লেনদেন: ${toBnDigits(transactions.size.toString())} টি"
+        )
+        buildGridTableReportPdf(
+            context = context,
+            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerSubtitle = "প্রস্তুতকৃত: ${dateFmt.format(Date())}",
+            summaryLines = summaryLines,
+            columns = columns,
+            rows = rows,
+            totalRow = listOf("", "সর্বমোট নিট ব্যালেন্স", "", "", "", formatBnTaka(netBalance)),
+            filePrefix = "om_shiva_finance_report"
+        )
+    }
+
+    fun exportIncomeStatementPdf(
+        context: Context,
+        incomes: List<FinanceIncome>,
+        reportTitle: String = "আয় খাত মিনি স্টেটমেন্ট"
+    ): Result<File> = runCatching {
+        val columns = listOf(
+            PdfTableColumn("নং", 34f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("আয়ের খাত ও বিবরণ", 185f),
+            PdfTableColumn("প্রদানকারী / মাধ্যম", 104f),
+            PdfTableColumn("তারিখ", 68f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("অবস্থা", 57f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("টাকা (৳)", 75f, Layout.Alignment.ALIGN_OPPOSITE)
+        )
+        val approvedSum = incomes.filter { it.approvalStatus == "APPROVED" }.sumOf { it.amount }
+        val pendingSum = incomes.filter { it.approvalStatus == "PENDING" }.sumOf { it.amount }
+        val rows = incomes.mapIndexed { idx, inc ->
+            val dateStr = if (inc.dateMillis > 0L) shortDateFmt.format(Date(inc.dateMillis)) else "-"
+            val descPart = listOfNotNull(
+                inc.category.replace('_', ' '),
+                inc.description.takeIf { it.isNotBlank() },
+                inc.referenceNumber.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
+            val methodPart = listOfNotNull(
+                inc.memberName.takeIf { it.isNotBlank() },
+                inc.paymentMethod.ifBlank { "CASH" },
+                inc.transactionId.takeIf { it.isNotBlank() }?.let { "Tx: $it" }
+            ).joinToString("\n")
+            listOf(
+                toBnDigits((idx + 1).toString().padStart(2, '0')),
+                descPart,
+                methodPart.ifBlank { "-" },
+                dateStr,
+                inc.approvalStatus,
+                formatBnTaka(inc.amount)
+            )
+        }
+        buildGridTableReportPdf(
+            context = context,
+            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerSubtitle = "তারিখ: ${shortDateFmt.format(Date())} • মোট এন্ট্রি: ${toBnDigits(incomes.size.toString())} টি",
+            summaryLines = listOf(
+                "অনুমোদিত মোট আয়: ${formatBnTaka(approvedSum)}   |   যাচাই অপেক্ষমাণ: ${formatBnTaka(pendingSum)}"
+            ),
+            columns = columns,
+            rows = rows,
+            totalRow = listOf("", "মোট অনুমোদিত আয়", "", "", "", formatBnTaka(approvedSum)),
+            filePrefix = "om_shiva_income_mini_statement"
+        )
+    }
+
+    fun exportExpenseStatementPdf(
+        context: Context,
+        expenses: List<FinanceExpense>,
+        reportTitle: String = "ব্যয় খাত মিনি স্টেটমেন্ট"
+    ): Result<File> = runCatching {
+        val columns = listOf(
+            PdfTableColumn("নং", 34f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("ব্যয়ের খাত ও বিবরণ", 215f),
+            PdfTableColumn("রেফারেন্স / তহবিল", 74f),
+            PdfTableColumn("তারিখ", 68f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("অবস্থা", 57f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("টাকা (৳)", 75f, Layout.Alignment.ALIGN_OPPOSITE)
+        )
+        val approvedSum = expenses.filter { it.approvalStatus == "APPROVED" }.sumOf { it.amount }
+        val pendingSum = expenses.filter { it.approvalStatus == "PENDING" }.sumOf { it.amount }
+        val rows = expenses.mapIndexed { idx, exp ->
+            val dateStr = if (exp.dateMillis > 0L) shortDateFmt.format(Date(exp.dateMillis)) else "-"
+            val descPart = listOfNotNull(
+                exp.category.replace('_', ' '),
+                exp.description.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
+            val refPart = listOfNotNull(
+                exp.referenceNumber.takeIf { it.isNotBlank() },
+                exp.fundId.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
+            listOf(
+                toBnDigits((idx + 1).toString().padStart(2, '0')),
+                descPart,
+                refPart.ifBlank { "-" },
+                dateStr,
+                exp.approvalStatus,
+                formatBnTaka(exp.amount)
+            )
+        }
+        buildGridTableReportPdf(
+            context = context,
+            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerSubtitle = "তারিখ: ${shortDateFmt.format(Date())} • মোট এন্ট্রি: ${toBnDigits(expenses.size.toString())} টি",
+            summaryLines = listOf(
+                "অনুমোদিত মোট ব্যয়: ${formatBnTaka(approvedSum)}   |   যাচাই অপেক্ষমাণ: ${formatBnTaka(pendingSum)}"
+            ),
+            columns = columns,
+            rows = rows,
+            totalRow = listOf("", "মোট অনুমোদিত ব্যয়", "", "", "", formatBnTaka(approvedSum)),
+            filePrefix = "om_shiva_expense_mini_statement"
+        )
     }
 
     fun exportMonthlyChandaPdf(
         context: Context,
         records: List<MonthlyChandaRecord>,
-        reportTitle: String = "Monthly Chanda Report"
+        reportTitle: String = "মাসিক চাঁদা মিনি স্টেটমেন্ট"
     ): Result<File> = runCatching {
-        val doc = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        var pageNum = 1
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-        var canvas = page.canvas
-        var y = drawHeader(canvas, "Om Shiva — $reportTitle", "Generated: ${dateFmt.format(Date())}")
-
-        val boldPaint = TextPaint().apply { color = Color.BLACK; textSize = 11f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
-        val bodyPaint = TextPaint().apply { color = Color.DKGRAY; textSize = 10f; isAntiAlias = true }
-
         val totalCollected = records.filter { it.isPaidStatus() }.sumOf { it.collectedAmount() }
         val totalDue = records.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.totalPayable() }
         val totalFines = records.filter { it.isUnpaidDue() || it.isPendingVerification() }.sumOf { it.effectiveFine() }
 
-        y = drawWrappedText(
-            canvas,
-            "Records: ${records.size} | Collected: ৳${String.format(Locale.ENGLISH, "%.2f", totalCollected)} | Due: ৳${String.format(Locale.ENGLISH, "%.2f", totalDue)} | Fines: ৳${String.format(Locale.ENGLISH, "%.2f", totalFines)}",
-            40f,
-            y,
-            515,
-            boldPaint
+        val columns = listOf(
+            PdfTableColumn("নং", 32f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("সদস্যের নাম ও আইডি", 160f),
+            PdfTableColumn("মাস", 86f),
+            PdfTableColumn("মাধ্যম / TxID", 92f),
+            PdfTableColumn("অবস্থা", 68f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("টাকা (৳)", 85f, Layout.Alignment.ALIGN_OPPOSITE)
         )
-        y += 10f
-
-        records.forEachIndexed { idx, r ->
-            if (y > pageHeight - 80) {
-                doc.finishPage(page)
-                pageNum++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-                canvas = page.canvas
-                y = drawHeader(canvas, "Om Shiva — $reportTitle (Cont.)", "Page $pageNum")
-            }
-            val monthText = r.monthLabel.ifBlank { r.monthKey }
+        val rows = records.mapIndexed { idx, r ->
             val fine = r.effectiveFine()
-            val line1 = "${idx + 1}. ${r.memberName} (${r.memberNumber.ifBlank { "Member" }}) — $monthText [Base: ৳${String.format(Locale.ENGLISH, "%.2f", r.amount)} | Fine: ৳${String.format(Locale.ENGLISH, "%.2f", fine)} | Payable: ৳${String.format(Locale.ENGLISH, "%.2f", r.totalPayable())}]"
-            val dateStr = if (r.paidAtMillis > 0L) dateFmt.format(Date(r.paidAtMillis)) else "-"
-            val rejectPart = if (r.rejectionReason.isNotBlank()) " | Reject: ${r.rejectionReason}" else ""
-            val line2 = "   Status: ${r.status} | Paid: ৳${String.format(Locale.ENGLISH, "%.2f", r.paidAmount)} | Method: ${r.paymentMethod.ifBlank { "-" }} | Tx: ${r.transactionId.ifBlank { "-" }} | Receipt: ${r.receiptNumber.ifBlank { "-" }} | Date: $dateStr$rejectPart"
-            y = drawWrappedText(canvas, line1, 40f, y, 515, boldPaint)
-            y = drawWrappedText(canvas, line2, 40f, y, 515, bodyPaint)
-            y += 6f
+            val amtDisplay = if (r.isPaidStatus()) {
+                formatBnTaka(r.collectedAmount())
+            } else if (fine > 0.0) {
+                "${formatBnTaka(r.totalPayable())}\n(জরিমানা ${formatBnTaka(fine)})"
+            } else {
+                formatBnTaka(r.totalPayable())
+            }
+            val memberPart = listOfNotNull(
+                r.memberName.ifBlank { "Member" },
+                r.memberNumber.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
+            val methodPart = listOfNotNull(
+                r.paymentMethod.takeIf { it.isNotBlank() },
+                r.transactionId.takeIf { it.isNotBlank() }?.let { "Tx: $it" },
+                r.receiptNumber.takeIf { it.isNotBlank() }
+            ).joinToString("\n").ifBlank { "-" }
+            listOf(
+                toBnDigits((idx + 1).toString().padStart(2, '0')),
+                memberPart,
+                r.monthLabel.ifBlank { r.monthKey },
+                methodPart,
+                r.status,
+                amtDisplay
+            )
         }
-        doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_chanda_${System.currentTimeMillis()}.pdf")
+        buildGridTableReportPdf(
+            context = context,
+            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerSubtitle = "তারিখ: ${shortDateFmt.format(Date())} • মোট কিস্তি: ${toBnDigits(records.size.toString())} টি",
+            summaryLines = listOf(
+                "মোট পরিশোধিত: ${formatBnTaka(totalCollected)}   |   মোট বকেয়া: ${formatBnTaka(totalDue)}   |   জরিমানা: ${formatBnTaka(totalFines)}"
+            ),
+            columns = columns,
+            rows = rows,
+            totalRow = listOf("", "সর্বমোট আদায়", "", "", "", formatBnTaka(totalCollected)),
+            filePrefix = "om_shiva_chanda_mini_statement"
+        )
     }
 
     fun exportChandaReceiptPdf(context: Context, record: MonthlyChandaRecord): Result<File> = runCatching {
@@ -220,8 +354,7 @@ object PdfGenerator {
             y = drawWrappedText(canvas, line, 40f, y, 515, if (idx <= 1) boldPaint else bodyPaint)
             y += 6f
         }
-        y += 14f
-        drawWrappedText(canvas, "Thank you for your monthly Samity contribution to Om Shiva.", 40f, y, 515, bodyPaint)
+        drawSignatureFooter(canvas, 595f, 520f)
         doc.finishPage(page)
         savePdfFile(context, doc, "om_shiva_chanda_receipt_$rcpNo.pdf")
     }
@@ -229,86 +362,60 @@ object PdfGenerator {
     fun exportAreaCollectionsPdf(
         context: Context,
         campaigns: List<AreaCampaign>,
-        entries: List<AreaCollectionEntry>
+        entries: List<AreaCollectionEntry>,
+        activeAreaLabel: String = "সকল এলাকা",
+        activeOccasionLabel: String = "সকল অনুষ্ঠান"
     ): Result<File> = runCatching {
-        val doc = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        var pageNum = 1
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-        var canvas = page.canvas
-        var y = drawHeader(canvas, "Om Shiva — Area Chanda Collection Report", "Generated: ${dateFmt.format(Date())}")
-
-        val boldPaint = TextPaint().apply { color = Color.BLACK; textSize = 11f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
-        val bodyPaint = TextPaint().apply { color = Color.DKGRAY; textSize = 10f; isAntiAlias = true }
         val campaignMap = campaigns.associateBy { it.id }
-
         val paidContributors = entries.count { it.amount > 0.0 }
         val zeroEntries = entries.count { it.amount == 0.0 }
-        y = drawWrappedText(
-            canvas,
-            "Campaigns: ${campaigns.size} | Entries: ${entries.size} (Paid: $paidContributors, Zero: $zeroEntries) | Total Collected: ৳${String.format(Locale.ENGLISH, "%.2f", entries.sumOf { it.amount })}",
-            40f,
-            y,
-            515,
-            boldPaint
+        val totalAmount = entries.sumOf { it.amount }
+
+        val columns = listOf(
+            PdfTableColumn("নং", 36f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("দাতার নাম ও বিবরণ", 197f),
+            PdfTableColumn("এলাকা / মাধ্যম", 122f),
+            PdfTableColumn("তারিখ", 78f, Layout.Alignment.ALIGN_CENTER),
+            PdfTableColumn("টাকা (৳)", 90f, Layout.Alignment.ALIGN_OPPOSITE)
         )
-        y += 8f
-
-        campaigns.forEach { c ->
-            if (y > pageHeight - 70) {
-                doc.finishPage(page)
-                pageNum++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-                canvas = page.canvas
-                y = drawHeader(canvas, "Om Shiva — Area Collection (Cont.)", "Page $pageNum")
-            }
-            y = drawWrappedText(
-                canvas,
-                "Area: ${c.areaName} (${c.campaignTitle}) — Target: ৳${c.targetAmount} | Collected: ৳${c.collectedAmount} (${c.entryCount} entries)",
-                40f,
-                y,
-                515,
-                bodyPaint
-            )
-        }
-        y += 10f
-
-        entries.forEachIndexed { idx, e ->
-            if (y > pageHeight - 72) {
-                doc.finishPage(page)
-                pageNum++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-                canvas = page.canvas
-                y = drawHeader(canvas, "Om Shiva — Area Collection Entries (Cont.)", "Page $pageNum")
-            }
+        val rows = entries.mapIndexed { idx, e ->
             val area = e.areaName.ifBlank { campaignMap[e.campaignId]?.areaName.orEmpty() }
-            val dateStr = if (e.dateMillis > 0L) dateFmt.format(Date(e.dateMillis)) else "-"
-            y = drawWrappedText(
-                canvas,
-                "${idx + 1}. ${e.donorName} [$area] — ৳${String.format(Locale.ENGLISH, "%.2f", e.amount)} (${e.paymentMethod})",
-                40f,
-                y,
-                515,
-                boldPaint
+            val dateStr = if (e.dateMillis > 0L) shortDateFmt.format(Date(e.dateMillis)) else "-"
+            val donorDetails = listOfNotNull(
+                e.donorName,
+                e.houseOrShop.takeIf { it.isNotBlank() },
+                e.phone.takeIf { it.isNotBlank() }
+            ).joinToString("\n")
+            val areaMethod = listOfNotNull(
+                area.takeIf { it.isNotBlank() },
+                e.paymentMethod.takeIf { it.isNotBlank() }?.let { "মাধ্যম: $it" }
+            ).joinToString("\n").ifBlank { "-" }
+            listOf(
+                toBnDigits((idx + 1).toString().padStart(2, '0')),
+                donorDetails,
+                areaMethod,
+                dateStr,
+                formatBnTaka(e.amount)
             )
-            y = drawWrappedText(
-                canvas,
-                "   House/Shop: ${e.houseOrShop.ifBlank { "-" }} | Phone: ${e.phone.ifBlank { "-" }} | Receipt: ${e.receiptNumber} | By: ${e.collectedByName} | $dateStr",
-                40f,
-                y,
-                515,
-                bodyPaint
-            )
-            y += 6f
         }
-        doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_area_collection_${System.currentTimeMillis()}.pdf")
+        buildGridTableReportPdf(
+            context = context,
+            headerTitle = "ওম শিব সমিতি — এলাকার চাঁদা আদায় খাতা",
+            headerSubtitle = "এলাকা: $activeAreaLabel • উপলক্ষ্য: $activeOccasionLabel • তারিখ: ${shortDateFmt.format(Date())}",
+            summaryLines = listOf(
+                "মোট ক্রমিক: ${toBnDigits(entries.size.toString())} জন (প্রদানকারী: ${toBnDigits(paidContributors.toString())}, ০ টাকা: ${toBnDigits(zeroEntries.toString())})",
+                "সর্বমোট সংগৃহীত টাকা: ${formatBnTaka(totalAmount)}"
+            ),
+            columns = columns,
+            rows = rows,
+            totalRow = listOf("", "সর্বমোট আদায় (${toBnDigits(entries.size.toString())} জন)", "", "", formatBnTaka(totalAmount)),
+            filePrefix = "om_shiva_area_collection"
+        )
     }
 
     fun exportDonationReceiptPdf(context: Context, donation: DonationRecord): Result<File> = runCatching {
         val doc = PdfDocument()
-        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 500, 1).create())
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 520, 1).create())
         val canvas = page.canvas
         var y = drawHeader(canvas, "Om Shiva — Official Donation Receipt", "Receipt No: ${donation.receiptNumber}")
 
@@ -318,7 +425,7 @@ object PdfGenerator {
         val donorDisplay = if (donation.anonymous) "Anonymous Devotee" else donation.donorName
         val lines = listOf(
             "Donor Name: $donorDisplay",
-            "Amount Received: ₹${String.format(Locale.ENGLISH, "%.2f", donation.amount)}",
+            "Amount Received: ৳${String.format(Locale.ENGLISH, "%.2f", donation.amount)}",
             "Category: ${donation.category}",
             "Purpose: ${donation.purpose}",
             "Payment Method: ${donation.paymentMethod}",
@@ -330,10 +437,279 @@ object PdfGenerator {
             y = drawWrappedText(canvas, line, 40f, y, 515, if (idx <= 1) boldPaint else bodyPaint)
             y += 6f
         }
-        y += 14f
-        drawWrappedText(canvas, "Thank you for supporting Om Shiva religious & social welfare initiatives.", 40f, y, 515, bodyPaint)
+        drawSignatureFooter(canvas, 595f, 520f)
         doc.finishPage(page)
         savePdfFile(context, doc, "om_shiva_receipt_${donation.receiptNumber}.pdf")
+    }
+
+    private fun buildGridTableReportPdf(
+        context: Context,
+        headerTitle: String,
+        headerSubtitle: String,
+        summaryLines: List<String>,
+        columns: List<PdfTableColumn>,
+        rows: List<List<String>>,
+        totalRow: List<String>?,
+        filePrefix: String
+    ): File {
+        val doc = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+        val tableLeft = 36f
+        val tableWidth = columns.sumOf { it.width.toDouble() }.toFloat()
+        val maxContentY = pageHeight - 92f
+
+        val headerCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val bodyCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1E293B")
+            textSize = 9.2f
+        }
+        val boldCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A")
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val summaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#451A03")
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+
+        var pageNum = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+        var canvas = page.canvas
+        var y = drawHeader(canvas, headerTitle, headerSubtitle)
+
+        if (summaryLines.isNotEmpty()) {
+            val boxH = summaryLines.size * 18f + 14f
+            val summaryRect = RectF(tableLeft, y - 6f, tableLeft + tableWidth, y - 6f + boxH)
+            canvas.drawRoundRect(summaryRect, 8f, 8f, Paint().apply { color = Color.parseColor("#FFF4E3") })
+            canvas.drawRoundRect(
+                summaryRect,
+                8f,
+                8f,
+                Paint().apply {
+                    color = Color.parseColor("#E2B97B")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1f
+                }
+            )
+            var sy = y + 2f
+            summaryLines.forEach { line ->
+                sy = drawWrappedText(canvas, line, tableLeft + 10f, sy, (tableWidth - 20f).toInt(), summaryPaint)
+            }
+            y = summaryRect.bottom + 12f
+        }
+
+        y = drawGridRow(
+            canvas = canvas,
+            topY = y,
+            tableLeft = tableLeft,
+            columns = columns,
+            cells = columns.map { it.title },
+            paint = headerCellPaint,
+            bgColor = Color.parseColor("#132D61"),
+            borderColor = Color.parseColor("#132D61")
+        )
+
+        if (rows.isEmpty()) {
+            y = drawGridRow(
+                canvas = canvas,
+                topY = y,
+                tableLeft = tableLeft,
+                columns = columns,
+                cells = columns.mapIndexed { i, _ -> if (i == 1) "কোনো তথ্য পাওয়া যায়নি" else "-" },
+                paint = bodyCellPaint,
+                bgColor = Color.WHITE,
+                borderColor = Color.parseColor("#CBD5E1")
+            )
+        } else {
+            rows.forEachIndexed { idx, rowCells ->
+                val estH = estimateGridRowHeight(columns, rowCells, bodyCellPaint)
+                if (y + estH > maxContentY) {
+                    drawPageNumberFooter(canvas, pageWidth.toFloat(), pageHeight.toFloat(), pageNum)
+                    doc.finishPage(page)
+                    pageNum++
+                    page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+                    canvas = page.canvas
+                    y = drawHeader(canvas, headerTitle, "$headerSubtitle • Page $pageNum")
+                    y = drawGridRow(
+                        canvas = canvas,
+                        topY = y,
+                        tableLeft = tableLeft,
+                        columns = columns,
+                        cells = columns.map { it.title },
+                        paint = headerCellPaint,
+                        bgColor = Color.parseColor("#132D61"),
+                        borderColor = Color.parseColor("#132D61")
+                    )
+                }
+                val rowBg = if (idx % 2 == 1) Color.parseColor("#F8FAFC") else Color.WHITE
+                y = drawGridRow(
+                    canvas = canvas,
+                    topY = y,
+                    tableLeft = tableLeft,
+                    columns = columns,
+                    cells = rowCells,
+                    paint = bodyCellPaint,
+                    bgColor = rowBg,
+                    borderColor = Color.parseColor("#CBD5E1")
+                )
+            }
+        }
+
+        if (totalRow != null) {
+            val estTotalH = estimateGridRowHeight(columns, totalRow, boldCellPaint)
+            if (y + estTotalH > maxContentY) {
+                drawPageNumberFooter(canvas, pageWidth.toFloat(), pageHeight.toFloat(), pageNum)
+                doc.finishPage(page)
+                pageNum++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+                canvas = page.canvas
+                y = drawHeader(canvas, headerTitle, "$headerSubtitle • Page $pageNum")
+            }
+            y = drawGridRow(
+                canvas = canvas,
+                topY = y,
+                tableLeft = tableLeft,
+                columns = columns,
+                cells = totalRow,
+                paint = boldCellPaint,
+                bgColor = Color.parseColor("#FFF4E3"),
+                borderColor = Color.parseColor("#94A3B8")
+            )
+        }
+
+        if (y > pageHeight - 86f) {
+            drawPageNumberFooter(canvas, pageWidth.toFloat(), pageHeight.toFloat(), pageNum)
+            doc.finishPage(page)
+            pageNum++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+            canvas = page.canvas
+            drawHeader(canvas, headerTitle, "$headerSubtitle • Page $pageNum")
+        }
+
+        drawSignatureFooter(canvas, pageWidth.toFloat(), pageHeight.toFloat())
+        drawPageNumberFooter(canvas, pageWidth.toFloat(), pageHeight.toFloat(), pageNum)
+        doc.finishPage(page)
+        return savePdfFile(context, doc, "${filePrefix}_${System.currentTimeMillis()}.pdf")
+    }
+
+    private fun estimateGridRowHeight(
+        columns: List<PdfTableColumn>,
+        cells: List<String>,
+        paint: TextPaint
+    ): Float {
+        var maxH = 22f
+        columns.forEachIndexed { idx, col ->
+            val txt = cells.getOrElse(idx) { "" }.ifBlank { " " }
+            val contentW = (col.width - 10f).toInt().coerceAtLeast(16)
+            val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, contentW)
+                .setAlignment(col.align)
+                .setIncludePad(false)
+                .build()
+            val h = layout.height + 12f
+            if (h > maxH) maxH = h
+        }
+        return maxH
+    }
+
+    private fun drawGridRow(
+        canvas: Canvas,
+        topY: Float,
+        tableLeft: Float,
+        columns: List<PdfTableColumn>,
+        cells: List<String>,
+        paint: TextPaint,
+        bgColor: Int,
+        borderColor: Int
+    ): Float {
+        val layouts = columns.mapIndexed { idx, col ->
+            val txt = cells.getOrElse(idx) { "" }.ifBlank { " " }
+            val contentW = (col.width - 10f).toInt().coerceAtLeast(16)
+            StaticLayout.Builder.obtain(txt, 0, txt.length, paint, contentW)
+                .setAlignment(col.align)
+                .setIncludePad(false)
+                .build()
+        }
+        val rowHeight = (layouts.maxOfOrNull { it.height } ?: 12) + 12f
+        val totalW = columns.sumOf { it.width.toDouble() }.toFloat()
+
+        canvas.drawRect(tableLeft, topY, tableLeft + totalW, topY + rowHeight, Paint().apply { color = bgColor })
+        val strokePaint = Paint().apply {
+            color = borderColor
+            style = Paint.Style.STROKE
+            strokeWidth = 0.8f
+        }
+        canvas.drawRect(tableLeft, topY, tableLeft + totalW, topY + rowHeight, strokePaint)
+
+        var x = tableLeft
+        columns.forEachIndexed { idx, col ->
+            if (idx > 0) {
+                canvas.drawLine(x, topY, x, topY + rowHeight, strokePaint)
+            }
+            val layout = layouts[idx]
+            val textTop = topY + ((rowHeight - layout.height) / 2f).coerceAtLeast(5f)
+            canvas.save()
+            canvas.translate(x + 5f, textTop)
+            layout.draw(canvas)
+            canvas.restore()
+            x += col.width
+        }
+        return topY + rowHeight
+    }
+
+    private fun drawSignatureFooter(canvas: Canvas, pageWidth: Float, pageHeight: Float) {
+        val lineY = pageHeight - 54f
+        val linePaint = Paint().apply {
+            color = Color.parseColor("#475569")
+            strokeWidth = 1f
+        }
+        val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A")
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#64748B")
+            textSize = 8f
+            textAlign = Paint.Align.CENTER
+        }
+
+        // Left signature: Collector
+        val leftStart = 42f
+        val leftEnd = 212f
+        val leftMid = (leftStart + leftEnd) / 2f
+        canvas.drawLine(leftStart, lineY, leftEnd, lineY, linePaint)
+        canvas.drawText("সংগ্রহকারীর স্বাক্ষর", leftMid, lineY + 13f, labelPaint)
+        canvas.drawText("(নাম ও তারিখ)", leftMid, lineY + 24f, subPaint)
+
+        // Right signature: President / Treasurer
+        val rightStart = pageWidth - 222f
+        val rightEnd = pageWidth - 42f
+        val rightMid = (rightStart + rightEnd) / 2f
+        canvas.drawLine(rightStart, lineY, rightEnd, lineY, linePaint)
+        canvas.drawText("সভাপতি / কোষাধ্যক্ষের স্বাক্ষর", rightMid, lineY + 13f, labelPaint)
+        canvas.drawText("ওম শিব সমিতি", rightMid, lineY + 24f, subPaint)
+    }
+
+    private fun drawPageNumberFooter(canvas: Canvas, pageWidth: Float, pageHeight: Float, pageNum: Int) {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#64748B")
+            textSize = 8f
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(
+            "ওম শিব সমিতি • ডিজিটাল হিসাব বিবরণী • পৃষ্ঠা ${toBnDigits(pageNum.toString())}",
+            pageWidth / 2f,
+            pageHeight - 14f,
+            paint
+        )
     }
 
     /**

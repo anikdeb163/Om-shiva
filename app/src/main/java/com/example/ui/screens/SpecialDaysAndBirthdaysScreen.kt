@@ -165,9 +165,10 @@ private fun themeLabel(style: String): String = when (style) {
 }
 
 private fun occasionLabelBn(type: String): String = when (type) {
-    "BIRTHDAY" -> "জন্মদিন"
-    "FESTIVAL" -> "ধর্মীয় উৎসব"
-    "ANNIVERSARY" -> "প্রতিষ্ঠা বার্ষিকী"
+    "BIRTHDAY_WISH" -> "জন্মদিন শুভেচ্ছা"
+    "PUJA_FESTIVAL" -> "ধর্মীয় উৎসব"
+    "SAMITY_ANNIVERSARY" -> "প্রতিষ্ঠা বার্ষিকী"
+    "CONGRATULATIONS" -> "অভিনন্দন"
     "MEMORIAL" -> "স্মরণ"
     else -> "বিশেষ দিন"
 }
@@ -563,7 +564,7 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                     )
                     Text("উপলক্ষ্যের ধরণ", style = MaterialTheme.typography.labelSmall)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("SPECIAL_DAY", "FESTIVAL", "BIRTHDAY", "ANNIVERSARY", "MEMORIAL")) { oc ->
+                        items(listOf("SPECIAL_DAY", "PUJA_FESTIVAL", "BIRTHDAY_WISH", "SAMITY_ANNIVERSARY", "CONGRATULATIONS", "MEMORIAL")) { oc ->
                             FilterChip(
                                 selected = occasionType == oc,
                                 onClick = { occasionType = oc },

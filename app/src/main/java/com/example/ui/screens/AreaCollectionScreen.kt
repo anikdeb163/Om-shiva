@@ -149,7 +149,13 @@ fun AreaCollectionScreen(
                         }
                         if (campaigns.isNotEmpty() || filteredEntries.isNotEmpty()) {
                             IconButton(onClick = {
-                                PdfGenerator.exportAreaCollectionsPdf(context, campaigns, filteredEntries)
+                                PdfGenerator.exportAreaCollectionsPdf(
+                                    context = context,
+                                    campaigns = campaigns,
+                                    entries = filteredEntries,
+                                    activeAreaLabel = activeAreaLabel,
+                                    activeOccasionLabel = activeOccasionLabel
+                                )
                                     .onSuccess { PdfGenerator.sharePdf(context, it) }
                                     .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
                             }) {
@@ -259,6 +265,29 @@ fun AreaCollectionScreen(
                                 color = Color(0xFF6D4C41),
                                 textAlign = TextAlign.Center
                             )
+                            if (canManageArea && activeCamp != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(
+                                        onClick = { editingCampaign = activeCamp },
+                                        modifier = Modifier.testTag("edit_campaign_${activeCamp.id}")
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = RoyalBlueAccent)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("এলাকা এডিট", color = RoyalBlueAccent)
+                                    }
+                                    TextButton(
+                                        onClick = { deletingCampaign = activeCamp },
+                                        modifier = Modifier.testTag("delete_campaign_${activeCamp.id}")
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = ErrorCrimson)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("এলাকা ডিলিট", color = ErrorCrimson)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -278,7 +307,6 @@ fun AreaCollectionScreen(
                     }
                 }
 
-                // Campaign Progress & Edit/Delete Controls Card(s)
                 if (campaigns.isEmpty()) {
                     item {
                         EmptyStateView(
@@ -287,82 +315,6 @@ fun AreaCollectionScreen(
                             actionLabel = if (canManageArea) "+ নতুন এলাকা তৈরি করুন" else null,
                             onAction = if (canManageArea) { { editingCampaign = AreaCampaign() } } else null
                         )
-                    }
-                } else {
-                    val visibleCampaigns = if (activeCamp != null) listOf(activeCamp) else campaigns
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(visibleCampaigns, key = { it.id }) { camp ->
-                                OmCard(
-                                    modifier = Modifier.width(300.dp),
-                                    onClick = { selectedCampaignId = if (selectedCampaignId == camp.id) null else camp.id }
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    camp.areaName,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = RoyalBlueAccent,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    camp.occasion.ifBlank { camp.campaignTitle },
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = TextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            StatusPill(camp.status, camp.status)
-                                        }
-                                        if (camp.targetAmount > 0) {
-                                            val progress = (camp.collectedAmount / camp.targetAmount).toFloat().coerceIn(0f, 1f)
-                                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = SaffronPrimary)
-                                        }
-                                        Text(
-                                            "আদায়: ${formatBengaliCurrency(camp.collectedAmount)} • ক্রমিক: ${toBengaliDigits(camp.entryCount.toString())} জন",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = SuccessGreen,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        if (canManageArea) {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                OutlinedButton(
-                                                    onClick = { editingEntry = AreaCollectionEntry(campaignId = camp.id, areaName = camp.areaName) },
-                                                    modifier = Modifier.heightIn(min = 48.dp)
-                                                ) {
-                                                    Text("+ দাতা যোগ")
-                                                }
-                                                Row {
-                                                    IconButton(
-                                                        onClick = { editingCampaign = camp },
-                                                        modifier = Modifier.testTag("edit_campaign_${camp.id}")
-                                                    ) {
-                                                        Icon(Icons.Default.Edit, contentDescription = strings.edit, tint = RoyalBlueAccent)
-                                                    }
-                                                    IconButton(
-                                                        onClick = { deletingCampaign = camp },
-                                                        modifier = Modifier.testTag("delete_campaign_${camp.id}")
-                                                    ) {
-                                                        Icon(Icons.Default.Delete, contentDescription = strings.delete, tint = ErrorCrimson)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 

@@ -712,7 +712,15 @@ class OmShivaViewModel(
     }
 
     fun createFund(name: String, category: String) {
-        runAction("Fund created") { financeRepo.createFund(name, category) }
+        runAction("তহবিল তৈরি হয়েছে") { financeRepo.createFund(name, category) }
+    }
+
+    fun updateFund(fundId: String, name: String, category: String) {
+        runAction("তহবিলের তথ্য হালনাগাদ হয়েছে") { financeRepo.updateFund(fundId, name, category) }
+    }
+
+    fun deleteFund(fundId: String) {
+        runAction("তহবিল মুছে ফেলা হয়েছে") { financeRepo.deleteFund(fundId) }
     }
 
     fun recordIncome(
@@ -1076,6 +1084,25 @@ class OmShivaViewModel(
 
     fun markNotificationRead(id: String) {
         viewModelScope.launch { financeRepo.markNotificationRead(id) }
+    }
+
+    fun markAllNotificationsRead() {
+        val unreadIds = notifications.value
+            .filter { !it.readByUids.contains(currentUserId) && it.id.isNotBlank() }
+            .map { it.id }
+        if (unreadIds.isEmpty()) {
+            _actionMessage.value = "সকল নোটিফিকেশন ইতিমধ্যেই পড়া হয়েছে"
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = financeRepo.markAllNotificationsRead(unreadIds)
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { count -> "$count টি নোটিফিকেশন একসাথে পড়া হিসেবে চিহ্নিত হয়েছে ✓" },
+                onFailure = { it.localizedMessage ?: "Failed to mark notifications as read" }
+            )
+        }
     }
 
     fun createAlbum(title: String, category: String, description: String) {

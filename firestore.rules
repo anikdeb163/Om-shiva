@@ -709,7 +709,9 @@ service cloud.firestore {
       allow create, update: if isValidId(fundId) && isValidFund(incoming()) && (
         isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS')
       );
-      allow delete: if false;
+      allow delete: if isValidId(fundId) && (
+        isSuperAdmin() || hasPermission('MANAGE_FINANCE')
+      );
     }
 
     match /transactions/{transactionId} {

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,7 +32,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -153,6 +157,9 @@ fun PaymentMethodsAndQrCard(
     onQrPreview: ((String) -> Unit)? = null
 ) {
     val qrText = remember(settings) { if (settings != null) buildPaymentQrText(settings) else "" }
+    var internalZoomImageSource by remember { mutableStateOf<String?>(null) }
+    var internalZoomQrPayload by remember { mutableStateOf<String?>(null) }
+
     OmCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -220,45 +227,94 @@ fun PaymentMethodsAndQrCard(
                     }
 
                     if (settings.paymentQrImageUrl.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            shadowElevation = 2.dp,
-                            color = Color.White,
-                            border = BorderStroke(1.dp, SoftGoldBorder),
-                            modifier = Modifier.clickable(enabled = onQrPreview != null) {
-                                onQrPreview?.invoke(settings.paymentQrImageUrl)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Surface(
+                                onClick = {
+                                    if (onQrPreview != null) {
+                                        onQrPreview(settings.paymentQrImageUrl)
+                                    } else {
+                                        internalZoomImageSource = settings.paymentQrImageUrl
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                shadowElevation = 2.dp,
+                                color = Color.White,
+                                border = BorderStroke(1.dp, SoftGoldBorder),
+                                modifier = Modifier.testTag("payment_qr_image_box")
+                            ) {
+                                OmAsyncOrEncodedImage(
+                                    source = settings.paymentQrImageUrl,
+                                    contentDescription = "Bangla QR - Tap to enlarge",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(112.dp)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
                             }
-                        ) {
-                            OmAsyncOrEncodedImage(
-                                source = settings.paymentQrImageUrl,
-                                contentDescription = "Bangla QR",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(112.dp)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.clickable {
+                                    if (onQrPreview != null) {
+                                        onQrPreview(settings.paymentQrImageUrl)
+                                    } else {
+                                        internalZoomImageSource = settings.paymentQrImageUrl
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.ZoomIn, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(14.dp))
+                                Text("বড় করতে ট্যাপ", style = MaterialTheme.typography.labelSmall, color = RoyalBlueAccent)
+                            }
                         }
                     } else if (qrText.isNotBlank()) {
                         val qrBmp = remember(qrText) { QrCodeUtils.generateQrBitmap(qrText, 280).asImageBitmap() }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            shadowElevation = 2.dp,
-                            color = Color.White,
-                            border = BorderStroke(1.dp, SoftGoldBorder)
-                        ) {
-                            Image(
-                                bitmap = qrBmp,
-                                contentDescription = "Bangla QR",
-                                modifier = Modifier
-                                    .size(112.dp)
-                                    .padding(6.dp)
-                            )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Surface(
+                                onClick = { internalZoomQrPayload = qrText },
+                                shape = RoundedCornerShape(12.dp),
+                                shadowElevation = 2.dp,
+                                color = Color.White,
+                                border = BorderStroke(1.dp, SoftGoldBorder),
+                                modifier = Modifier.testTag("payment_qr_generated_box")
+                            ) {
+                                Image(
+                                    bitmap = qrBmp,
+                                    contentDescription = "Bangla QR - Tap to enlarge",
+                                    modifier = Modifier
+                                        .size(112.dp)
+                                        .padding(6.dp)
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.clickable { internalZoomQrPayload = qrText }
+                            ) {
+                                Icon(Icons.Default.ZoomIn, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(14.dp))
+                                Text("বড় করতে ট্যাপ", style = MaterialTheme.typography.labelSmall, color = RoyalBlueAccent)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (internalZoomImageSource != null) {
+        ZoomableScreenshotDialog(
+            source = internalZoomImageSource!!,
+            title = "বাংলা QR / পেমেন্ট কোড",
+            onDismiss = { internalZoomImageSource = null }
+        )
+    }
+
+    if (internalZoomQrPayload != null) {
+        ZoomableQrCodeDialog(
+            qrText = internalZoomQrPayload!!,
+            bkashNumber = settings?.bkashNumber.orEmpty(),
+            onDismiss = { internalZoomQrPayload = null }
+        )
     }
 }
 
@@ -403,7 +459,68 @@ fun ZoomableScreenshotDialog(
                         .fillMaxWidth()
                         .heightIn(min = 240.dp, max = 460.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFF6F7FB))
+                        .background(Color.White)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ZoomableQrCodeDialog(
+    qrText: String,
+    bkashNumber: String = "",
+    title: String = "বাংলা QR / পেমেন্ট কোড",
+    onDismiss: () -> Unit
+) {
+    val largeBmp = remember(qrText) { QrCodeUtils.generateQrBitmap(qrText, 640).asImageBitmap() }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = CardWhite,
+            border = BorderStroke(1.2.dp, SoftGoldBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, SoftGoldBorder)
+                ) {
+                    Image(
+                        bitmap = largeBmp,
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(268.dp)
+                            .padding(12.dp)
+                    )
+                }
+                if (bkashNumber.isNotBlank()) {
+                    Text(
+                        "bKash: $bkashNumber",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = RoyalBlueAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    "পেমেন্ট অ্যাপ দিয়ে QR কোডটি স্ক্যান করুন",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
                 )
             }
         }

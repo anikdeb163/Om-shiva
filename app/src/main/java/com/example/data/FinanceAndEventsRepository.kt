@@ -142,6 +142,43 @@ class FinanceAndEventsRepository(
         }
     }
 
+    suspend fun updateFund(fundId: String, name: String, category: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val cleanName = name.trim()
+            val cleanCat = category.trim()
+            require(cleanName.length >= 2 && cleanCat.length >= 2) { "তহবিলের নাম ও ধরন কমপক্ষে ২ অক্ষরের হতে হবে।" }
+            db.collection("funds").document(fundId).update(
+                mapOf(
+                    "name" to cleanName,
+                    "category" to cleanCat,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            coreRepo.logActivity(uid, "UPDATE_FUND", "funds", fundId, "$cleanName ($cleanCat)")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "funds/$fundId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFund(fundId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("funds").document(fundId).delete().await()
+            coreRepo.logActivity(uid, "DELETE_FUND", "funds", fundId, "Deleted fund $fundId")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "funds/$fundId")
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordIncome(
         category: String,
         amount: Double,
@@ -644,24 +681,40 @@ class FinanceAndEventsRepository(
             val totalAreaCollection = areaEntries.sumOf { it.amount }
             val availableFunds = (totalIncome + totalDonations + totalMonthlyChanda + totalAreaCollection) - totalExpenses
 
-            // Reconcile per-fund balances
-            val fundIds = (incomes.map { it.fundId } + expenses.map { it.fundId } + listOf("general_fund")).distinct()
+            // Reconcile per-fund balances while preserving custom edited fund names/categories
+            val existingFundsSnap = runCatching { db.collection("funds").get().await() }.getOrNull()
+            val existingFundDocs = existingFundsSnap?.documents?.associateBy { it.id }.orEmpty()
+            val fundIds = (incomes.map { it.fundId } + expenses.map { it.fundId } + existingFundDocs.keys + listOf("general_fund"))
+                .filter { it.isNotBlank() }
+                .distinct()
             for (fId in fundIds) {
-                if (fId.isBlank()) continue
                 val fInc = incomes.filter { it.fundId == fId }.sumOf { it.amount } +
                     if (fId == "general_fund") (totalDonations + totalMonthlyChanda + totalAreaCollection) else 0.0
                 val fExp = expenses.filter { it.fundId == fId }.sumOf { it.amount }
-                db.collection("funds").document(fId).set(
-                    mapOf(
-                        "name" to if (fId == "general_fund") "General Fund" else fId.replace('_', ' '),
-                        "category" to if (fId == "general_fund") "GENERAL" else "DEDICATED",
-                        "totalIncome" to fInc,
-                        "totalExpense" to fExp,
-                        "currentBalance" to (fInc - fExp),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    ),
-                    SetOptions.merge()
-                ).await()
+                val existingDoc = existingFundDocs[fId]
+                val fundRef = db.collection("funds").document(fId)
+                if (existingDoc != null && existingDoc.exists()) {
+                    fundRef.update(
+                        mapOf(
+                            "totalIncome" to fInc,
+                            "totalExpense" to fExp,
+                            "currentBalance" to (fInc - fExp),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    fundRef.set(
+                        mapOf(
+                            "name" to if (fId == "general_fund") "General Fund" else fId.replace('_', ' '),
+                            "category" to if (fId == "general_fund") "GENERAL" else "DEDICATED",
+                            "totalIncome" to fInc,
+                            "totalExpense" to fExp,
+                            "currentBalance" to (fInc - fExp),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        SetOptions.merge()
+                    ).await()
+                }
             }
 
             db.collection("app_config").document("dashboard_stats").set(
@@ -962,6 +1015,27 @@ class FinanceAndEventsRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "notifications/$notificationId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllNotificationsRead(notificationIds: List<String>): Result<Int> {
+        return try {
+            val uid = requireUserId()
+            val cleanIds = notificationIds.filter { it.isNotBlank() }.distinct()
+            if (cleanIds.isEmpty()) return Result.success(0)
+            for (chunk in cleanIds.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach { id ->
+                    batch.update(db.collection("notifications").document(id), "readByUids", FieldValue.arrayUnion(uid))
+                }
+                batch.commit().await()
+            }
+            Result.success(cleanIds.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "notifications/mark_all_read")
             Result.failure(e)
         }
     }

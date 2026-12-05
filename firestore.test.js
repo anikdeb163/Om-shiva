@@ -1174,3 +1174,69 @@ test("Special days greetings and member_directory birthMonthDay enforce role per
   // Notice admin can delete special_days
   await assertSucceeds(secretaryDb.collection("special_days").doc("sd_1").delete());
 });
+
+test("Super Admin and Finance Admin can create, edit, and delete funds while ordinary members cannot", async () => {
+  const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Devi",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("administrators").doc(TREASURER_UID).set({
+      userId: TREASURER_UID,
+      displayName: "Treasurer Admin",
+      role: "TREASURER",
+      permissions: ["MANAGE_FINANCE"],
+      active: true,
+      assignedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const treasurerDb = testEnv.authenticatedContext(TREASURER_UID).firestore();
+  const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
+
+  // Treasurer creates a fund
+  await assertSucceeds(
+    treasurerDb.collection("funds").doc("puja_fund").set({
+      name: "Puja Fund",
+      category: "PUJA",
+      totalIncome: 0,
+      totalExpense: 0,
+      currentBalance: 0,
+      updatedAt: now,
+    })
+  );
+
+  // Ordinary member can read funds, but cannot edit or delete
+  await assertSucceeds(aliceDb.collection("funds").get());
+  await assertFails(
+    aliceDb.collection("funds").doc("puja_fund").update({
+      name: "Hacked Fund",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(aliceDb.collection("funds").doc("puja_fund").delete());
+
+  // Super Admin can edit and delete the fund
+  await assertSucceeds(
+    superAdminDb.collection("funds").doc("puja_fund").update({
+      name: "Shyama Puja Fund",
+      category: "FESTIVAL",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertSucceeds(superAdminDb.collection("funds").doc("puja_fund").delete());
+});
+

@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -40,11 +39,10 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,9 +83,7 @@ import com.example.ui.theme.SuccessGreenBg
 import com.example.ui.theme.TempleNightIndigo
 import com.example.ui.theme.TextSecondary
 import com.google.firebase.Firebase
-import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -115,13 +111,6 @@ fun AuthScreen(
     var showPassword by remember { mutableStateOf(false) }
     var showForgotDialog by remember { mutableStateOf(false) }
 
-    // Phone OTP state
-    var phoneInput by remember { mutableStateOf("") }
-    var otpCode by remember { mutableStateOf("") }
-    var verificationId by remember { mutableStateOf<String?>(null) }
-    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
-    var resendSecondsLeft by remember { mutableIntStateOf(0) }
-
     LaunchedEffect(Unit) {
         CredentialAuthHelper.attemptAutoSignIn(
             context = context,
@@ -130,13 +119,6 @@ fun AuthScreen(
             onUnauthenticated = {},
             scope = scope
         )
-    }
-
-    LaunchedEffect(resendSecondsLeft) {
-        if (resendSecondsLeft > 0) {
-            delay(1000L)
-            resendSecondsLeft -= 1
-        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -265,9 +247,8 @@ fun AuthScreen(
 
                         Spacer(Modifier.height(14.dp))
 
-                    ScrollableTabRow(
+                    TabRow(
                         selectedTabIndex = selectedTab,
-                        edgePadding = 0.dp,
                         containerColor = Color.Transparent,
                         contentColor = SaffronPrimary
                     ) {
@@ -290,16 +271,6 @@ fun AuthScreen(
                             },
                             text = { Text(strings.emailSignInTab, maxLines = 1) },
                             modifier = Modifier.testTag("auth_tab_email")
-                        )
-                        Tab(
-                            selected = selectedTab == 2,
-                            onClick = {
-                                selectedTab = 2
-                                errorMessage = null
-                                infoMessage = null
-                            },
-                            text = { Text(strings.phoneSignInTab, maxLines = 1) },
-                            modifier = Modifier.testTag("auth_tab_phone")
                         )
                     }
 
@@ -522,168 +493,6 @@ fun AuthScreen(
                                     CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                                 } else {
                                     Text(if (isSignUpMode) "সাইন আপ করুন" else "ইমেইল দিয়ে লগইন করুন", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        2 -> {
-                            OutlinedTextField(
-                                value = phoneInput,
-                                onValueChange = { phoneInput = it },
-                                label = { Text("মোবাইল নম্বর (01XXXXXXXXX বা +880...)") },
-                                leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_phone_input")
-                            )
-                            if (verificationId != null) {
-                                Spacer(Modifier.height(10.dp))
-                                OutlinedTextField(
-                                    value = otpCode,
-                                    onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(6) },
-                                    label = { Text("৬ ডিজিটের OTP কোড লিখুন") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("auth_otp_input")
-                                )
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            if (verificationId == null) {
-                                Button(
-                                    onClick = {
-                                        val act = context as? Activity
-                                        if (act == null) {
-                                            errorMessage = "Activity পাওয়া যায়নি।"
-                                            return@Button
-                                        }
-                                        errorMessage = null
-                                        infoMessage = null
-                                        isLoading = true
-                                        PhoneAuthHelper.startVerification(
-                                            activity = act,
-                                            rawPhone = phoneInput,
-                                            resendToken = resendToken,
-                                            onCodeSent = { verId, token ->
-                                                isLoading = false
-                                                verificationId = verId
-                                                resendToken = token
-                                                resendSecondsLeft = 60
-                                                infoMessage = "${PhoneAuthHelper.formatBdPhoneNumber(phoneInput)} নম্বরে OTP কোড পাঠানো হয়েছে।"
-                                            },
-                                            onAutoVerified = { credential ->
-                                                scope.launch {
-                                                    try {
-                                                        Firebase.auth.signInWithCredential(credential).await()
-                                                        isLoading = false
-                                                        onAuthSuccess()
-                                                    } catch (e: Exception) {
-                                                        isLoading = false
-                                                        errorMessage = PhoneAuthHelper.mapFirebaseAuthError(e)
-                                                    }
-                                                }
-                                            },
-                                            onError = { msg ->
-                                                isLoading = false
-                                                errorMessage = msg
-                                            }
-                                        )
-                                    },
-                                    enabled = !isLoading,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("auth_send_otp_btn"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
-                                ) {
-                                    if (isLoading) {
-                                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                                    } else {
-                                        Text(strings.sendOtp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            } else {
-                                Button(
-                                    onClick = {
-                                        val verId = verificationId ?: return@Button
-                                        if (otpCode.length < 6) {
-                                            errorMessage = "৬ ডিজিটের সঠিক OTP কোড দিন।"
-                                            return@Button
-                                        }
-                                        errorMessage = null
-                                        isLoading = true
-                                        scope.launch {
-                                            try {
-                                                val cred = PhoneAuthHelper.buildCredential(verId, otpCode)
-                                                Firebase.auth.signInWithCredential(cred).await()
-                                                isLoading = false
-                                                onAuthSuccess()
-                                            } catch (e: Exception) {
-                                                isLoading = false
-                                                errorMessage = PhoneAuthHelper.mapFirebaseAuthError(e)
-                                            }
-                                        }
-                                    },
-                                    enabled = !isLoading,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("auth_verify_otp_btn"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
-                                ) {
-                                    if (isLoading) {
-                                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                                    } else {
-                                        Text(strings.verifyOtp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        val act = context as? Activity ?: return@OutlinedButton
-                                        errorMessage = null
-                                        isLoading = true
-                                        PhoneAuthHelper.startVerification(
-                                            activity = act,
-                                            rawPhone = phoneInput,
-                                            resendToken = resendToken,
-                                            onCodeSent = { verId, token ->
-                                                isLoading = false
-                                                verificationId = verId
-                                                resendToken = token
-                                                resendSecondsLeft = 60
-                                                infoMessage = "পুনরায় OTP পাঠানো হয়েছে।"
-                                            },
-                                            onAutoVerified = { credential ->
-                                                scope.launch {
-                                                    try {
-                                                        Firebase.auth.signInWithCredential(credential).await()
-                                                        isLoading = false
-                                                        onAuthSuccess()
-                                                    } catch (e: Exception) {
-                                                        isLoading = false
-                                                        errorMessage = PhoneAuthHelper.mapFirebaseAuthError(e)
-                                                    }
-                                                }
-                                            },
-                                            onError = { msg ->
-                                                isLoading = false
-                                                errorMessage = msg
-                                            }
-                                        )
-                                    },
-                                    enabled = !isLoading && resendSecondsLeft == 0,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        if (resendSecondsLeft > 0) "${strings.resendOtp} (${resendSecondsLeft}s)"
-                                        else strings.resendOtp
-                                    )
                                 }
                             }
                         }

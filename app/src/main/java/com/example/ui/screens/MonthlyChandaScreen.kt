@@ -243,6 +243,23 @@ fun MonthlyChandaScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("নতুন মাসের চাঁদা পরিশোধ / জমা দিন")
                                 }
+                                if (myRecords.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            PdfGenerator.exportMonthlyChandaPdf(
+                                                context = context,
+                                                records = myRecords,
+                                                reportTitle = "আমার মাসিক চাঁদা মিনি স্টেটমেন্ট"
+                                            ).onSuccess { PdfGenerator.sharePdf(context, it) }
+                                                .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("my_chanda_mini_statement_btn")
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = SaffronPrimary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("মিনি স্টেটমেন্ট PDF ডাউনলোড")
+                                    }
+                                }
                             }
                         }
                     }
@@ -366,6 +383,23 @@ fun MonthlyChandaScreen(
                                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("বকেয়া জরিমানা আপডেট")
+                                    }
+                                }
+                                if (chandaList.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            PdfGenerator.exportMonthlyChandaPdf(
+                                                context = context,
+                                                records = chandaList,
+                                                reportTitle = "মাসিক চাঁদা মিনি স্টেটমেন্ট"
+                                            ).onSuccess { PdfGenerator.sharePdf(context, it) }
+                                                .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("all_chanda_mini_statement_btn")
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = SaffronPrimary)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("মাসিক চাঁদা মিনি স্টেটমেন্ট PDF ডাউনলোড")
                                     }
                                 }
                             }

@@ -66,6 +66,7 @@ import com.example.localization.LocalAppStrings
 import com.example.model.DonationRecord
 import com.example.model.FinanceExpense
 import com.example.model.FinanceIncome
+import com.example.model.FundAccount
 import com.example.model.OrgPermission
 import com.example.ui.components.ChandaLedgerQuickTabs
 import com.example.ui.components.ConfirmActionDialog
@@ -131,6 +132,9 @@ fun FinanceAndDonationsScreen(
     var deletingDonation by remember { mutableStateOf<DonationRecord?>(null) }
     var rejectingDonation by remember { mutableStateOf<DonationRecord?>(null) }
 
+    var editingFund by remember { mutableStateOf<FundAccount?>(null) }
+    var deletingFund by remember { mutableStateOf<FundAccount?>(null) }
+
     val canManageFinance = access.has(OrgPermission.MANAGE_FINANCE)
     val canApproveTx = access.has(OrgPermission.APPROVE_TRANSACTIONS)
     val canManageDonations = access.has(OrgPermission.MANAGE_DONATIONS)
@@ -164,17 +168,23 @@ fun FinanceAndDonationsScreen(
                 title = strings.financeTitle,
                 actions = {
                     IconButton(onClick = {
-                        val verifiedIncome = incomes.filter { it.approvalStatus == "APPROVED" }.sumOf { it.amount }
-                        val verifiedExpense = expenses.filter { it.approvalStatus == "APPROVED" }.sumOf { it.amount }
-                        val verifiedDonations = donations.filter { it.status == "VERIFIED" }.sumOf { it.amount }
-                        val res = PdfGenerator.exportFinancialReportPdf(
-                            context = context,
-                            reportTitle = "$reportPeriod Financial Report",
-                            totalIncome = verifiedIncome + verifiedDonations,
-                            totalExpense = verifiedExpense,
-                            netBalance = (verifiedIncome + verifiedDonations) - verifiedExpense,
-                            transactions = transactions
-                        )
+                        val res = when (selectedTab) {
+                            1 -> PdfGenerator.exportIncomeStatementPdf(context, incomes)
+                            2 -> PdfGenerator.exportExpenseStatementPdf(context, expenses)
+                            else -> {
+                                val verifiedIncome = incomes.filter { it.approvalStatus == "APPROVED" }.sumOf { it.amount }
+                                val verifiedExpense = expenses.filter { it.approvalStatus == "APPROVED" }.sumOf { it.amount }
+                                val verifiedDonations = donations.filter { it.status == "VERIFIED" }.sumOf { it.amount }
+                                PdfGenerator.exportFinancialReportPdf(
+                                    context = context,
+                                    reportTitle = "$reportPeriod Financial Report",
+                                    totalIncome = verifiedIncome + verifiedDonations,
+                                    totalExpense = verifiedExpense,
+                                    netBalance = (verifiedIncome + verifiedDonations) - verifiedExpense,
+                                    transactions = transactions
+                                )
+                            }
+                        }
                         res.onSuccess { PdfGenerator.sharePdf(context, it) }
                             .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
                     }) {
@@ -253,17 +263,44 @@ fun FinanceAndDonationsScreen(
                             items(funds, key = { it.id }) { fund ->
                                 OmCard {
                                     Column(modifier = Modifier.padding(14.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(fund.name, style = MaterialTheme.typography.titleMedium)
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(fund.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                                             StatusPill(fund.category)
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         Text("Balance: ${formatCurrency(fund.currentBalance)}", style = MaterialTheme.typography.titleLarge, color = RoyalBlueAccent)
-                                        Text(
-                                            "Income: ${formatCurrency(fund.totalIncome)} • Expense: ${formatCurrency(fund.totalExpense)}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = TextSecondary
-                                        )
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Income: ${formatCurrency(fund.totalIncome)} • Expense: ${formatCurrency(fund.totalExpense)}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = TextSecondary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (access.isSuperAdmin || canManageFinance) {
+                                                Row {
+                                                    IconButton(
+                                                        onClick = { editingFund = fund },
+                                                        modifier = Modifier.testTag("edit_fund_${fund.id}")
+                                                    ) {
+                                                        Icon(Icons.Default.Edit, contentDescription = strings.edit, tint = RoyalBlueAccent)
+                                                    }
+                                                    IconButton(
+                                                        onClick = { deletingFund = fund },
+                                                        modifier = Modifier.testTag("delete_fund_${fund.id}")
+                                                    ) {
+                                                        Icon(Icons.Default.Delete, contentDescription = strings.delete, tint = ErrorCrimson)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -279,6 +316,22 @@ fun FinanceAndDonationsScreen(
                                 onCustomize = { showPaymentSettingsDialog = true },
                                 onQrPreview = { previewImageSource = it }
                             )
+                        }
+                        if (incomes.isNotEmpty()) {
+                            item {
+                                OutlinedButton(
+                                    onClick = {
+                                        PdfGenerator.exportIncomeStatementPdf(context, incomes)
+                                            .onSuccess { PdfGenerator.sharePdf(context, it) }
+                                            .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("income_mini_statement_btn")
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = SaffronPrimary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("আয় খাত মিনি স্টেটমেন্ট PDF ডাউনলোড")
+                                }
+                            }
                         }
                         if (incomes.isEmpty()) {
                             item { EmptyStateView(strings.noDataYet) }
@@ -371,6 +424,22 @@ fun FinanceAndDonationsScreen(
                         }
                     }
                     2 -> {
+                        if (expenses.isNotEmpty()) {
+                            item {
+                                OutlinedButton(
+                                    onClick = {
+                                        PdfGenerator.exportExpenseStatementPdf(context, expenses)
+                                            .onSuccess { PdfGenerator.sharePdf(context, it) }
+                                            .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("expense_mini_statement_btn")
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = SaffronPrimary)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("ব্যয় খাত মিনি স্টেটমেন্ট PDF ডাউনলোড")
+                                }
+                            }
+                        }
                         if (expenses.isEmpty()) {
                             item { EmptyStateView(strings.noDataYet) }
                         } else {
@@ -594,20 +663,57 @@ fun FinanceAndDonationsScreen(
         var category by remember { mutableStateOf("PUJA") }
         AlertDialog(
             onDismissRequest = { showFundDialog = false },
-            title = { Text("Create Fund Account") },
+            title = { Text("নতুন তহবিল তৈরি করুন") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Fund Name") }, singleLine = true)
-                    OutlinedTextField(category, { category = it }, label = { Text("Category") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, label = { Text("তহবিলের নাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(category, { category = it }, label = { Text("ধরন / Category *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(enabled = name.isNotBlank(), onClick = {
+                Button(enabled = name.trim().length >= 2 && category.trim().length >= 2, onClick = {
                     vm.createFund(name, category)
                     showFundDialog = false
                 }) { Text(strings.save) }
             },
             dismissButton = { TextButton(onClick = { showFundDialog = false }) { Text(strings.cancel) } }
+        )
+    }
+
+    if (editingFund != null) {
+        val f = editingFund!!
+        var name by remember { mutableStateOf(f.name) }
+        var category by remember { mutableStateOf(f.category.ifBlank { "GENERAL" }) }
+        AlertDialog(
+            onDismissRequest = { editingFund = null },
+            title = { Text("তহবিল এডিট করুন") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(name, { name = it }, label = { Text("তহবিলের নাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(category, { category = it }, label = { Text("ধরন / Category *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(enabled = name.trim().length >= 2 && category.trim().length >= 2, onClick = {
+                    vm.updateFund(f.id, name, category)
+                    editingFund = null
+                }) { Text(strings.save) }
+            },
+            dismissButton = { TextButton(onClick = { editingFund = null }) { Text(strings.cancel) } }
+        )
+    }
+
+    if (deletingFund != null) {
+        ConfirmActionDialog(
+            title = "তহবিল মুছে ফেলুন",
+            message = "\"${deletingFund!!.name}\" তহবিলটি স্থায়ীভাবে মুছে ফেলতে চান?",
+            confirmLabel = strings.delete,
+            isDestructive = true,
+            onConfirm = {
+                vm.deleteFund(deletingFund!!.id)
+                deletingFund = null
+            },
+            onDismiss = { deletingFund = null }
         )
     }
 
