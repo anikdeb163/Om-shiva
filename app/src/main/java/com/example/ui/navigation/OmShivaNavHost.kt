@@ -70,7 +70,10 @@ import com.example.R
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.data.CommunityAndOpsRepository
 import com.example.data.CoreOrgRepository
@@ -83,6 +86,7 @@ import com.example.data.UpdateDownloadState
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
+import com.example.model.OrgPermission
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.CredentialAuthHelper
 import com.example.ui.auth.PendingApprovalScreen
@@ -361,11 +365,13 @@ private fun OmShivaAuthenticatedShell(
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val access by vm.accessContext.collectAsState()
     val actionMessage by vm.actionMessage.collectAsState()
     val appVersions by vm.appVersions.collectAsState()
     val ghRelease by vm.githubRelease.collectAsState()
     var dismissedVersionCode by remember { mutableStateOf(0L) }
 
+    val canManageVersions = access.isSuperAdmin || access.has(OrgPermission.MANAGE_VERSIONS)
     val effectiveUpdate = remember(appVersions, ghRelease, vm.currentVersionCode, vm.currentVersionName) {
         GitHubUpdateChecker.resolveEffectiveUpdate(
             firestoreVersions = appVersions,
@@ -377,7 +383,7 @@ private fun OmShivaAuthenticatedShell(
     val isMandatoryUpdate = effectiveUpdate != null &&
         (effectiveUpdate.mandatory || vm.currentVersionCode < effectiveUpdate.minSupportedVersionCode)
     val showUpdateDialog = effectiveUpdate != null &&
-        (isMandatoryUpdate || dismissedVersionCode != effectiveUpdate.versionCode)
+        ((isMandatoryUpdate && !canManageVersions) || dismissedVersionCode != effectiveUpdate.versionCode)
 
     LaunchedEffect(actionMessage) {
         val msg = actionMessage
@@ -592,7 +598,7 @@ private fun OmShivaAuthenticatedShell(
         val dlState by vm.updateDownloadState.collectAsState()
         AlertDialog(
             onDismissRequest = {
-                if (!isMandatoryUpdate &&
+                if ((!isMandatoryUpdate || canManageVersions) &&
                     dlState !is UpdateDownloadState.Downloading &&
                     dlState !is UpdateDownloadState.Patching
                 ) {
@@ -603,8 +609,20 @@ private fun OmShivaAuthenticatedShell(
                 Text(if (isMandatoryUpdate) strings.mandatoryUpdate else strings.updateAvailable)
             },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text("Version v${effectiveUpdate.versionName} (${effectiveUpdate.releaseDate})")
+                    if (isMandatoryUpdate && canManageVersions) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "অ্যাডমিন সুবিধা: ভুলবশত Mandatory চালু হয়ে থাকলে নিচের 'আপডেট ম্যানেজ' থেকে এটি বন্ধ বা ডিলিট করতে পারবেন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (effectiveUpdate.changelog.isNotBlank()) {
                         Text(effectiveUpdate.changelog, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                     }
@@ -676,7 +694,14 @@ private fun OmShivaAuthenticatedShell(
             },
             dismissButton = {
                 Row {
-                    if (effectiveUpdate.apkDownloadUrl.startsWith("https://")) {
+                    if (canManageVersions) {
+                        TextButton(onClick = {
+                            dismissedVersionCode = effectiveUpdate.versionCode
+                            navigateTo(Routes.APP_UPDATES)
+                        }) {
+                            Text("আপডেট ম্যানেজ")
+                        }
+                    } else if (effectiveUpdate.apkDownloadUrl.startsWith("https://")) {
                         TextButton(onClick = {
                             runCatching {
                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveUpdate.apkDownloadUrl)))
@@ -685,7 +710,7 @@ private fun OmShivaAuthenticatedShell(
                             Text("ব্রাউজার")
                         }
                     }
-                    if (!isMandatoryUpdate) {
+                    if (!isMandatoryUpdate || canManageVersions) {
                         TextButton(onClick = { dismissedVersionCode = effectiveUpdate.versionCode }) {
                             Text(strings.cancel)
                         }

@@ -113,6 +113,29 @@ object GitHubUpdateChecker {
         return maxOf(baseNext, inferred)
     }
 
+    fun suggestNextVersionName(currentVersionName: String): String {
+        val parts = parseVersionParts(currentVersionName)
+        if (parts.isEmpty()) return "1.0.1"
+        val mutable = parts.toMutableList()
+        mutable[mutable.lastIndex] = mutable.last() + 1
+        return mutable.joinToString(".")
+    }
+
+    fun isFirestoreVersionNewer(
+        version: AppVersion,
+        currentVersionCode: Long,
+        currentVersionName: String
+    ): Boolean {
+        if (!version.apkDownloadUrl.trim().startsWith("https://")) return false
+        if (version.versionCode <= currentVersionCode) return false
+        val remoteParts = parseVersionParts(version.versionName)
+        val localParts = parseVersionParts(currentVersionName)
+        if (remoteParts.isNotEmpty() && localParts.isNotEmpty()) {
+            return compareVersions(version.versionName, currentVersionName) > 0
+        }
+        return true
+    }
+
     fun pickPreferredApkAsset(assets: List<GitHubReleaseAsset>): GitHubReleaseAsset? {
         val apkAssets = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.downloadUrl.startsWith("https://") }
         if (apkAssets.isEmpty()) return null
@@ -133,7 +156,7 @@ object GitHubUpdateChecker {
         currentVersionName: String
     ): EffectiveAppUpdate? {
         val fsLatest = firestoreVersions
-            .filter { it.versionCode > currentVersionCode && it.apkDownloadUrl.trim().startsWith("https://") }
+            .filter { isFirestoreVersionNewer(it, currentVersionCode, currentVersionName) }
             .maxByOrNull { it.versionCode }
 
         val ghValid = ghRelease != null &&

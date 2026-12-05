@@ -1184,6 +1184,36 @@ class OmShivaViewModel(
         }
     }
 
+    fun updateAppVersion(
+        versionId: String,
+        versionName: String,
+        versionCode: Long,
+        minSupportedCode: Long,
+        mandatory: Boolean,
+        releaseDate: String,
+        description: String,
+        changelog: String,
+        apkUrl: String
+    ) {
+        runAction("অ্যাপ ভার্সন আপডেট হয়েছে") {
+            communityRepo.updateAppVersion(
+                versionId, versionName, versionCode, minSupportedCode, mandatory, releaseDate, description, changelog, apkUrl
+            )
+        }
+    }
+
+    fun setAppVersionMandatory(versionId: String, mandatory: Boolean) {
+        runAction(if (mandatory) "Mandatory আপডেট চালু হয়েছে" else "Mandatory আপডেট বন্ধ করা হয়েছে") {
+            communityRepo.setAppVersionMandatory(versionId, mandatory)
+        }
+    }
+
+    fun deleteAppVersion(versionId: String) {
+        runAction("অ্যাপ ভার্সন ডিলিট করা হয়েছে") {
+            communityRepo.deleteAppVersion(versionId)
+        }
+    }
+
     fun checkGitHubLatestRelease(ownerRepo: String, silent: Boolean = false) {
         val targetRepo = ownerRepo.trim().takeIf { it.contains("/") } ?: DEFAULT_GITHUB_REPO
         viewModelScope.launch {

@@ -108,6 +108,7 @@ import com.example.ui.theme.SaffronPrimary
 import com.example.ui.theme.SoftGoldBorder
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarmCreamSurface
+import com.example.ui.theme.WarningAmber
 import com.example.util.ImageEncodingUtils
 import com.example.viewmodel.OmShivaViewModel
 import com.example.viewmodel.UiState
@@ -798,6 +799,8 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     val dlState by vm.updateDownloadState.collectAsState()
 
     var showPublishDialog by remember { mutableStateOf(false) }
+    var editingVersion by remember { mutableStateOf<com.example.model.AppVersion?>(null) }
+    var deletingVersion by remember { mutableStateOf<com.example.model.AppVersion?>(null) }
     val latest = versions.maxByOrNull { it.versionCode }
     val effectiveUpdate = remember(versions, ghRelease, vm.currentVersionCode, vm.currentVersionName) {
         GitHubUpdateChecker.resolveEffectiveUpdate(
@@ -965,48 +968,119 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             item { Text("Version History", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent) }
             items(versions.sortedByDescending { it.versionCode }, key = { it.id }) { v ->
                 OmCard {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("v${v.versionName} (Code ${v.versionCode})", style = MaterialTheme.typography.titleSmall)
                             StatusPill(if (v.mandatory) "MANDATORY" else "OPTIONAL", if (v.mandatory) "EMERGENCY" else "NEUTRAL")
                         }
                         Text("${v.releaseDate} • Min Supported: ${v.minSupportedVersionCode}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                        Text(v.changelog, style = MaterialTheme.typography.bodyMedium)
+                        if (v.description.isNotBlank()) {
+                            Text(v.description, style = MaterialTheme.typography.bodySmall, color = RoyalBlueAccent)
+                        }
+                        if (v.changelog.isNotBlank()) {
+                            Text(v.changelog, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (canManageVersions && v.id.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { vm.setAppVersionMandatory(v.id, !v.mandatory) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text(if (v.mandatory) "Mandatory বন্ধ করুন" else "Mandatory চালু করুন", maxLines = 1)
+                                }
+                                IconButton(
+                                    onClick = { editingVersion = v },
+                                    modifier = Modifier.testTag("edit_version_${v.id}")
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit version", tint = RoyalBlueAccent)
+                                }
+                                IconButton(
+                                    onClick = { deletingVersion = v },
+                                    modifier = Modifier.testTag("delete_version_${v.id}")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete version", tint = ErrorCrimson)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    if (showPublishDialog) {
+    if (deletingVersion != null) {
+        val target = deletingVersion!!
+        AlertDialog(
+            onDismissRequest = { deletingVersion = null },
+            title = { Text("ভার্সন ডিলিট করুন") },
+            text = { Text("আপনি কি v${target.versionName} (Code ${target.versionCode}) এন্ট্রিটি মুছে ফেলতে চান?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.deleteAppVersion(target.id)
+                        deletingVersion = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorCrimson)
+                ) { Text("ডিলিট") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingVersion = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    val activeEdit = editingVersion
+    if (showPublishDialog || activeEdit != null) {
+        val isEditing = activeEdit != null
         val cleanedGhTag = ghRelease?.tagName?.trim()?.removePrefix("v")?.removePrefix("V").orEmpty()
         val suggestedVerName = when {
+            activeEdit != null -> activeEdit.versionName
             cleanedGhTag.isNotBlank() && GitHubUpdateChecker.isVersionNewer(cleanedGhTag, vm.currentVersionName) -> cleanedGhTag
-            else -> vm.currentVersionName
+            else -> GitHubUpdateChecker.suggestNextVersionName(vm.currentVersionName)
         }
-        val nextCode = GitHubUpdateChecker.suggestVersionCode(
+        val nextCode = (activeEdit?.versionCode ?: GitHubUpdateChecker.suggestVersionCode(
             remoteTag = ghRelease?.tagName.orEmpty(),
             currentCode = vm.currentVersionCode,
             latestPublishedCode = latest?.versionCode
-        ).toString()
-        val defaultApkUrl = ghRelease?.apkDownloadUrl?.takeIf { it.startsWith("https://") }
+        )).toString()
+        val defaultApkUrl = activeEdit?.apkDownloadUrl?.takeIf { it.isNotBlank() }
+            ?: ghRelease?.apkDownloadUrl?.takeIf { it.startsWith("https://") }
             ?: GitHubUpdateChecker.latestDownloadFallbackUrl(effectiveRepo)
 
-        var verName by remember(showPublishDialog) { mutableStateOf(suggestedVerName) }
-        var verCode by remember(showPublishDialog) { mutableStateOf(nextCode) }
-        var minCode by remember(showPublishDialog) { mutableStateOf("1") }
-        var mandatory by remember(showPublishDialog) { mutableStateOf(false) }
-        var date by remember(showPublishDialog) { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())) }
-        var desc by remember(showPublishDialog) { mutableStateOf(ghRelease?.releaseName?.ifBlank { "New Om Shiva update" } ?: "New Om Shiva update") }
-        var changelog by remember(showPublishDialog) { mutableStateOf(ghRelease?.releaseNotes?.ifBlank { "Bug fixes and improvements" } ?: "Bug fixes and improvements") }
-        var apkUrl by remember(showPublishDialog) { mutableStateOf(defaultApkUrl) }
+        var verName by remember(showPublishDialog, activeEdit?.id) { mutableStateOf(suggestedVerName) }
+        var verCode by remember(showPublishDialog, activeEdit?.id) { mutableStateOf(nextCode) }
+        var minCode by remember(showPublishDialog, activeEdit?.id) { mutableStateOf((activeEdit?.minSupportedVersionCode ?: 1L).toString()) }
+        var mandatory by remember(showPublishDialog, activeEdit?.id) { mutableStateOf(activeEdit?.mandatory ?: false) }
+        var date by remember(showPublishDialog, activeEdit?.id) {
+            mutableStateOf(
+                activeEdit?.releaseDate?.ifBlank { null }
+                    ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())
+            )
+        }
+        var desc by remember(showPublishDialog, activeEdit?.id) {
+            mutableStateOf(activeEdit?.description ?: ghRelease?.releaseName?.ifBlank { "New Om Shiva update" } ?: "New Om Shiva update")
+        }
+        var changelog by remember(showPublishDialog, activeEdit?.id) {
+            mutableStateOf(activeEdit?.changelog ?: ghRelease?.releaseNotes?.ifBlank { "Bug fixes and improvements" } ?: "Bug fixes and improvements")
+        }
+        var apkUrl by remember(showPublishDialog, activeEdit?.id) { mutableStateOf(defaultApkUrl) }
+
+        val cleanName = verName.trim().removePrefix("v").removePrefix("V")
+        val isNewerThanCurrent = GitHubUpdateChecker.isVersionNewer(cleanName, vm.currentVersionName)
 
         AlertDialog(
-            onDismissRequest = { showPublishDialog = false },
-            title = { Text("Publish App Version") },
+            onDismissRequest = {
+                showPublishDialog = false
+                editingVersion = null
+            },
+            title = { Text(if (isEditing) "Edit App Version" else "Publish App Version") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(verName, { verName = it }, label = { Text("Version Name * (e.g. 1.0.5)") }, singleLine = true)
+                    OutlinedTextField(verName, { verName = it }, label = { Text("Version Name * (e.g. ${GitHubUpdateChecker.suggestNextVersionName(vm.currentVersionName)})") }, singleLine = true)
                     OutlinedTextField(verCode, { verCode = it }, label = { Text("Version Code *") }, singleLine = true)
                     OutlinedTextField(minCode, { minCode = it }, label = { Text("Min Supported Code *") }, singleLine = true)
                     OutlinedTextField(date, { date = it }, label = { Text("Release Date *") }, singleLine = true)
@@ -1017,18 +1091,41 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                         Checkbox(checked = mandatory, onCheckedChange = { mandatory = it })
                         Text("Mandatory Update")
                     }
+                    if (mandatory) {
+                        Text(
+                            text = "সতর্কতা: Mandatory চালু করলে পুরনো ভার্সনের ব্যবহারকারীরা আপডেট না করা পর্যন্ত অ্যাপে ঢুকতে পারবেন না।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ErrorCrimson
+                        )
+                    }
+                    if (!isEditing && !isNewerThanCurrent && cleanName.isNotBlank()) {
+                        Text(
+                            text = "টিপস: আপনি বর্তমানে v${vm.currentVersionName} ব্যবহার করছেন। নতুন আপডেটের জন্য এর পরের ভার্সন (যেমন v${GitHubUpdateChecker.suggestNextVersionName(vm.currentVersionName)}) লিখুন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WarningAmber
+                        )
+                    }
                 }
             },
             confirmButton = {
                 val vc = verCode.toLongOrNull() ?: 0L
                 val mc = minCode.toLongOrNull() ?: 1L
-                val cleanName = verName.trim().removePrefix("v").removePrefix("V")
                 Button(enabled = vc > 0 && cleanName.isNotBlank() && apkUrl.trim().startsWith("https://"), onClick = {
-                    vm.publishAppVersion(cleanName, vc, mc, mandatory, date, desc, changelog, apkUrl.trim())
-                    showPublishDialog = false
+                    if (activeEdit != null) {
+                        vm.updateAppVersion(activeEdit.id, cleanName, vc, mc, mandatory, date, desc, changelog, apkUrl.trim())
+                        editingVersion = null
+                    } else {
+                        vm.publishAppVersion(cleanName, vc, mc, mandatory, date, desc, changelog, apkUrl.trim())
+                        showPublishDialog = false
+                    }
                 }) { Text(strings.save) }
             },
-            dismissButton = { TextButton(onClick = { showPublishDialog = false }) { Text(strings.cancel) } }
+            dismissButton = {
+                TextButton(onClick = {
+                    showPublishDialog = false
+                    editingVersion = null
+                }) { Text(strings.cancel) }
+            }
         )
     }
 }

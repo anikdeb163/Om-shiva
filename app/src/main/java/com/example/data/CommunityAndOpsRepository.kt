@@ -483,6 +483,75 @@ class CommunityAndOpsRepository(
         }
     }
 
+    suspend fun updateAppVersion(
+        versionId: String,
+        versionName: String,
+        versionCode: Long,
+        minSupportedVersionCode: Long,
+        mandatory: Boolean,
+        releaseDate: String,
+        description: String,
+        changelog: String,
+        apkDownloadUrl: String
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("app_versions").document(versionId).update(
+                mapOf(
+                    "versionName" to versionName.trim(),
+                    "versionCode" to versionCode,
+                    "minSupportedVersionCode" to minSupportedVersionCode,
+                    "mandatory" to mandatory,
+                    "releaseDate" to releaseDate.trim(),
+                    "description" to description.trim(),
+                    "changelog" to changelog.trim(),
+                    "apkDownloadUrl" to apkDownloadUrl.trim(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            coreRepo.logActivity(uid, "UPDATE_APP_VERSION", "app_versions", versionId, "v$versionName ($versionCode) mandatory=$mandatory")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "app_versions/$versionId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAppVersionMandatory(versionId: String, mandatory: Boolean): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("app_versions").document(versionId).update(
+                mapOf(
+                    "mandatory" to mandatory,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            coreRepo.logActivity(uid, "TOGGLE_APP_VERSION_MANDATORY", "app_versions", versionId, "mandatory=$mandatory")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "app_versions/$versionId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAppVersion(versionId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("app_versions").document(versionId).delete().await()
+            coreRepo.logActivity(uid, "DELETE_APP_VERSION", "app_versions", versionId, "Deleted version $versionId")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "app_versions/$versionId")
+            Result.failure(e)
+        }
+    }
+
     fun observeBackups(canView: Boolean): Flow<List<BackupRecord>> {
         val uid = auth.currentUser?.uid ?: ""
         if (!canView || uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())

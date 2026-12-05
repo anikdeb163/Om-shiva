@@ -3,8 +3,13 @@ package com.example
 import com.example.data.BinaryDeltaPatcher
 import com.example.data.CoreOrgRepository
 import com.example.data.DeltaPatchCandidate
+import com.example.data.GitHubReleaseInfo
+import com.example.data.GitHubUpdateChecker
+import com.example.model.AppVersion
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -115,6 +120,57 @@ class SmartUpdateAndDateTest {
 
         val alreadyUpToDate = BinaryDeltaPatcher.findPatchChain(6, "sha6", 6, withDirect)
         assertTrue(alreadyUpToDate.isEmpty())
+    }
+
+    @Test
+    fun resolveEffectiveUpdate_preventsSameVersionMandatoryLoop() {
+        val accidentalMandatorySameVersion = AppVersion(
+            id = "v_8",
+            versionName = "1.0.6",
+            versionCode = 8L,
+            minSupportedVersionCode = 1L,
+            mandatory = true,
+            releaseDate = "2026-12-05",
+            apkDownloadUrl = "https://github.com/anikdeb163/Om-shiva/releases/latest/download/OmShiva.apk"
+        )
+        val sameReleaseOnGitHub = GitHubReleaseInfo(
+            tagName = "v1.0.6",
+            releaseName = "Om Shiva v1.0.6",
+            releaseNotes = "Release",
+            publishedAt = "2026-12-05T10:00:00Z",
+            apkDownloadUrl = "https://github.com/anikdeb163/Om-shiva/releases/latest/download/OmShiva.apk"
+        )
+
+        // Installed 1.0.6 (Code 6) or 1.0.7 (Code 7) must NOT trigger update to v1.0.6 again
+        assertNull(
+            GitHubUpdateChecker.resolveEffectiveUpdate(
+                firestoreVersions = listOf(accidentalMandatorySameVersion),
+                ghRelease = sameReleaseOnGitHub,
+                currentVersionCode = 6L,
+                currentVersionName = "1.0.6"
+            )
+        )
+        assertNull(
+            GitHubUpdateChecker.resolveEffectiveUpdate(
+                firestoreVersions = listOf(accidentalMandatorySameVersion),
+                ghRelease = sameReleaseOnGitHub,
+                currentVersionCode = 7L,
+                currentVersionName = "1.0.7"
+            )
+        )
+
+        // Genuinely newer version 1.0.8 must still trigger properly
+        val newerUpdate = GitHubUpdateChecker.resolveEffectiveUpdate(
+            firestoreVersions = listOf(
+                accidentalMandatorySameVersion.copy(id = "v_9", versionName = "1.0.8", versionCode = 9L, mandatory = false)
+            ),
+            ghRelease = sameReleaseOnGitHub,
+            currentVersionCode = 7L,
+            currentVersionName = "1.0.7"
+        )
+        assertNotNull(newerUpdate)
+        assertEquals("1.0.8", newerUpdate?.versionName)
+        assertEquals("1.0.7", GitHubUpdateChecker.suggestNextVersionName("1.0.6"))
     }
 
     @Test
