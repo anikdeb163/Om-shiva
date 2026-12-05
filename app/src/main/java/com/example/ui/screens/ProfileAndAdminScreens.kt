@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.config.SuperAdminConfig
+import com.example.data.GitHubUpdateChecker
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
 import com.example.model.Administrator
@@ -425,7 +426,11 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                 var phone by remember(orgInfo) { mutableStateOf(orgInfo?.emergencyPhone ?: "") }
                                 var email by remember(orgInfo) { mutableStateOf(orgInfo?.emergencyEmail ?: "") }
                                 var addr by remember(orgInfo) { mutableStateOf(orgInfo?.officeAddress ?: "") }
-                                var repo by remember(orgInfo) { mutableStateOf(orgInfo?.githubRepo ?: "") }
+                                var repo by remember(orgInfo) {
+                                    mutableStateOf(
+                                        orgInfo?.githubRepo?.trim().orEmpty().ifBlank { OmShivaViewModel.DEFAULT_GITHUB_REPO }
+                                    )
+                                }
 
                                 OmCard(modifier = Modifier.fillMaxWidth()) {
                                     Column(
@@ -788,9 +793,21 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     val versions by vm.appVersions.collectAsState()
     val orgInfo by vm.orgInfo.collectAsState()
     val ghRelease by vm.githubRelease.collectAsState()
+    val ghError by vm.githubCheckError.collectAsState()
+    val isBusy by vm.isBusy.collectAsState()
+    val dlState by vm.updateDownloadState.collectAsState()
 
     var showPublishDialog by remember { mutableStateOf(false) }
     val latest = versions.maxByOrNull { it.versionCode }
+    val effectiveUpdate = remember(versions, ghRelease, vm.currentVersionCode, vm.currentVersionName) {
+        GitHubUpdateChecker.resolveEffectiveUpdate(
+            firestoreVersions = versions,
+            ghRelease = ghRelease,
+            currentVersionCode = vm.currentVersionCode,
+            currentVersionName = vm.currentVersionName
+        )
+    }
+    val effectiveRepo = orgInfo?.githubRepo?.trim().orEmpty().ifBlank { OmShivaViewModel.DEFAULT_GITHUB_REPO }
     val canManageVersions = access.has(OrgPermission.MANAGE_VERSIONS)
 
     Scaffold(
@@ -804,39 +821,141 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
         ) {
             item {
                 OmCard {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Installed Version: v${vm.currentVersionName} (Code ${vm.currentVersionCode})", style = MaterialTheme.typography.titleMedium)
-                        if (latest != null && latest.versionCode > vm.currentVersionCode) {
-                            StatusPill(if (latest.mandatory) strings.mandatoryUpdate else strings.updateAvailable, "EMERGENCY")
-                            Text("Latest: v${latest.versionName} (${latest.releaseDate})", fontWeight = FontWeight.Bold)
-                            Text(latest.changelog, style = MaterialTheme.typography.bodyMedium)
-                            if (latest.apkDownloadUrl.startsWith("https://")) {
-                                Button(onClick = {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.apkDownloadUrl))) }
-                                }) {
+                        if (effectiveUpdate != null) {
+                            StatusPill(if (effectiveUpdate.mandatory) strings.mandatoryUpdate else strings.updateAvailable, "EMERGENCY")
+                            Text("Latest: v${effectiveUpdate.versionName} (${effectiveUpdate.releaseDate})", fontWeight = FontWeight.Bold)
+                            if (effectiveUpdate.description.isNotBlank()) {
+                                Text(effectiveUpdate.description, style = MaterialTheme.typography.bodyMedium, color = RoyalBlueAccent)
+                            }
+                            if (effectiveUpdate.changelog.isNotBlank()) {
+                                Text(effectiveUpdate.changelog, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            when (val st = dlState) {
+                                is com.example.data.UpdateDownloadState.Preparing -> {
+                                    androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text(st.label, style = MaterialTheme.typography.bodySmall, color = RoyalBlueAccent)
+                                }
+                                is com.example.data.UpdateDownloadState.Downloading -> {
+                                    if (st.totalBytes > 0L) {
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            progress = { (st.downloadedBytes.toFloat() / st.totalBytes.toFloat()).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            "${st.label} (${com.example.data.SmartApkUpdater.formatBytesMb(st.downloadedBytes)} / ${com.example.data.SmartApkUpdater.formatBytesMb(st.totalBytes)})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = RoyalBlueAccent
+                                        )
+                                    } else {
+                                        androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Text(st.label, style = MaterialTheme.typography.bodySmall, color = RoyalBlueAccent)
+                                    }
+                                }
+                                is com.example.data.UpdateDownloadState.Patching -> {
+                                    androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text(st.label, style = MaterialTheme.typography.bodySmall, color = RoyalBlueAccent)
+                                }
+                                is com.example.data.UpdateDownloadState.ReadyToInstall -> {
+                                    val savedInfo = if (st.usedDelta && st.savedBytes > 0L) {
+                                        "ডেল্টা প্যাচ তৈরি (${com.example.data.SmartApkUpdater.formatBytesMb(st.downloadedBytes)} ডাউনলোড, সাশ্রয় ${com.example.data.SmartApkUpdater.formatBytesMb(st.savedBytes)})"
+                                    } else {
+                                        "প্যাকেজ ডাউনলোড সম্পন্ন (${com.example.data.SmartApkUpdater.formatBytesMb(st.downloadedBytes)})"
+                                    }
+                                    Text(savedInfo, style = MaterialTheme.typography.bodySmall, color = RoyalBlueAccent, fontWeight = FontWeight.SemiBold)
+                                    Button(
+                                        onClick = { vm.installPreparedApk(context, st.apkFile) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("ইনস্টল করুন")
+                                    }
+                                }
+                                is com.example.data.UpdateDownloadState.Error -> {
+                                    Text(st.message, style = MaterialTheme.typography.bodySmall, color = ErrorCrimson)
+                                }
+                                com.example.data.UpdateDownloadState.Idle -> Unit
+                            }
+
+                            if (dlState !is com.example.data.UpdateDownloadState.ReadyToInstall) {
+                                val working = dlState is com.example.data.UpdateDownloadState.Preparing ||
+                                    dlState is com.example.data.UpdateDownloadState.Downloading ||
+                                    dlState is com.example.data.UpdateDownloadState.Patching
+                                Button(
+                                    enabled = !working,
+                                    onClick = { vm.startSmartApkUpdate(context, effectiveUpdate) },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
                                     Icon(Icons.Default.Download, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
-                                    Text(strings.downloadApk)
+                                    Text(if (working) "ডাউনলোড ও প্যাচিং চলছে..." else "স্মার্ট ডেল্টা আপডেট নিন")
+                                }
+                            }
+                            if (effectiveUpdate.apkDownloadUrl.startsWith("https://")) {
+                                TextButton(
+                                    onClick = {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveUpdate.apkDownloadUrl))) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("অথবা ব্রাউজারে সম্পূর্ণ APK ডাউনলোড করুন")
                                 }
                             }
                         } else {
                             StatusPill(strings.upToDate, "ACTIVE")
                         }
-                        if (!orgInfo?.githubRepo.isNullOrBlank()) {
-                            OutlinedButton(onClick = { vm.checkGitHubLatestRelease(orgInfo!!.githubRepo) }) {
-                                Text("Check GitHub Releases (${orgInfo!!.githubRepo})")
-                            }
+
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = { vm.checkGitHubLatestRelease(effectiveRepo) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isBusy) "Checking GitHub..." else "Check GitHub Releases ($effectiveRepo)")
                         }
+
+                        if (!ghError.isNullOrBlank()) {
+                            Text(
+                                text = ghError!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ErrorCrimson
+                            )
+                        }
+
                         if (ghRelease != null) {
-                            Text("GitHub Latest: ${ghRelease!!.tagName} — ${ghRelease!!.releaseName}", color = RoyalBlueAccent)
-                            if (ghRelease!!.apkDownloadUrl.startsWith("https://")) {
+                            val rel = ghRelease!!
+                            val relIsNewer = GitHubUpdateChecker.isVersionNewer(rel.tagName, vm.currentVersionName)
+                            Text(
+                                text = if (relIsNewer) "GitHub-এ নতুন আপডেট: ${rel.tagName} — ${rel.releaseName}"
+                                else "GitHub Latest: ${rel.tagName} — ${rel.releaseName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RoyalBlueAccent
+                            )
+                            if (rel.apkDownloadUrl.startsWith("https://")) {
                                 TextButton(onClick = {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ghRelease!!.apkDownloadUrl))) }
-                                }) { Text("Download GitHub APK") }
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.apkDownloadUrl))) }
+                                }) {
+                                    Text("Open / Download GitHub APK (${rel.tagName})")
+                                }
                             }
                         }
+
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GitHubUpdateChecker.releasesPageUrl(effectiveRepo))))
+                            }
+                        }) {
+                            Text("GitHub Releases পেজ খুলুন")
+                        }
+
                         if (canManageVersions) {
-                            Button(onClick = { showPublishDialog = true }) {
+                            Button(
+                                onClick = { showPublishDialog = true },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
                                 Text(if (ghRelease != null) "+ Publish Live Update from GitHub" else "+ Publish Live Update Link")
                             }
                         }
@@ -860,8 +979,19 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     }
 
     if (showPublishDialog) {
-        val suggestedVerName = ghRelease?.tagName?.removePrefix("v")?.removePrefix("V")?.ifBlank { null } ?: "1.0.1"
-        val nextCode = ((latest?.versionCode ?: vm.currentVersionCode) + 1L).toString()
+        val cleanedGhTag = ghRelease?.tagName?.trim()?.removePrefix("v")?.removePrefix("V").orEmpty()
+        val suggestedVerName = when {
+            cleanedGhTag.isNotBlank() && GitHubUpdateChecker.isVersionNewer(cleanedGhTag, vm.currentVersionName) -> cleanedGhTag
+            else -> vm.currentVersionName
+        }
+        val nextCode = GitHubUpdateChecker.suggestVersionCode(
+            remoteTag = ghRelease?.tagName.orEmpty(),
+            currentCode = vm.currentVersionCode,
+            latestPublishedCode = latest?.versionCode
+        ).toString()
+        val defaultApkUrl = ghRelease?.apkDownloadUrl?.takeIf { it.startsWith("https://") }
+            ?: GitHubUpdateChecker.latestDownloadFallbackUrl(effectiveRepo)
+
         var verName by remember(showPublishDialog) { mutableStateOf(suggestedVerName) }
         var verCode by remember(showPublishDialog) { mutableStateOf(nextCode) }
         var minCode by remember(showPublishDialog) { mutableStateOf("1") }
@@ -869,14 +999,14 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
         var date by remember(showPublishDialog) { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())) }
         var desc by remember(showPublishDialog) { mutableStateOf(ghRelease?.releaseName?.ifBlank { "New Om Shiva update" } ?: "New Om Shiva update") }
         var changelog by remember(showPublishDialog) { mutableStateOf(ghRelease?.releaseNotes?.ifBlank { "Bug fixes and improvements" } ?: "Bug fixes and improvements") }
-        var apkUrl by remember(showPublishDialog) { mutableStateOf(ghRelease?.apkDownloadUrl ?: "") }
+        var apkUrl by remember(showPublishDialog) { mutableStateOf(defaultApkUrl) }
 
         AlertDialog(
             onDismissRequest = { showPublishDialog = false },
             title = { Text("Publish App Version") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(verName, { verName = it }, label = { Text("Version Name *") }, singleLine = true)
+                    OutlinedTextField(verName, { verName = it }, label = { Text("Version Name * (e.g. 1.0.5)") }, singleLine = true)
                     OutlinedTextField(verCode, { verCode = it }, label = { Text("Version Code *") }, singleLine = true)
                     OutlinedTextField(minCode, { minCode = it }, label = { Text("Min Supported Code *") }, singleLine = true)
                     OutlinedTextField(date, { date = it }, label = { Text("Release Date *") }, singleLine = true)
@@ -892,8 +1022,9 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             confirmButton = {
                 val vc = verCode.toLongOrNull() ?: 0L
                 val mc = minCode.toLongOrNull() ?: 1L
-                Button(enabled = vc > 0 && apkUrl.startsWith("https://"), onClick = {
-                    vm.publishAppVersion(verName, vc, mc, mandatory, date, desc, changelog, apkUrl)
+                val cleanName = verName.trim().removePrefix("v").removePrefix("V")
+                Button(enabled = vc > 0 && cleanName.isNotBlank() && apkUrl.trim().startsWith("https://"), onClick = {
+                    vm.publishAppVersion(cleanName, vc, mc, mandatory, date, desc, changelog, apkUrl.trim())
                     showPublishDialog = false
                 }) { Text(strings.save) }
             },

@@ -145,7 +145,7 @@ service cloud.firestore {
              data.keys().hasOnly([
                'userId', 'membershipNumber', 'fullName', 'bloodGroup',
                'photoUrl', 'category', 'status', 'approvalStatus',
-               'joiningDate', 'createdAt', 'updatedAt'
+               'joiningDate', 'birthMonthDay', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.membershipNumber is string && data.membershipNumber.size() >= 1 && data.membershipNumber.size() <= 40 &&
@@ -156,6 +156,7 @@ service cloud.firestore {
              data.category in ['LIFETIME', 'GENERAL', 'PATRON', 'YOUTH', 'FOUNDER'] &&
              isOptStr(data, 'photoUrl', 350000) &&
              isOptStr(data, 'joiningDate', 30) &&
+             isOptStr(data, 'birthMonthDay', 10) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -205,7 +206,11 @@ service cloud.firestore {
              data.dateMillis is int && data.dateMillis > 0 &&
              isOptStr(data, 'memberUid', 128) &&
              isOptStr(data, 'memberName', 120) &&
-             isOptStr(data, 'receiptUrl', 1000) &&
+             isOptStr(data, 'paymentMethod', 40) &&
+             isOptStr(data, 'transactionId', 120) &&
+             isOptStr(data, 'screenshotUrl', 350000) &&
+             isOptStr(data, 'rejectionReason', 400) &&
+             isOptStr(data, 'receiptUrl', 350000) &&
              isOptStr(data, 'approvedByUid', 128) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -221,7 +226,7 @@ service cloud.firestore {
              data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
              data.dateMillis is int && data.dateMillis > 0 &&
              isOptStr(data, 'eventId', 128) &&
-             isOptStr(data, 'receiptUrl', 1000) &&
+             isOptStr(data, 'receiptUrl', 350000) &&
              isOptStr(data, 'approvedByUid', 128) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -232,12 +237,14 @@ service cloud.firestore {
              data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 120 &&
              (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 100000000 &&
              data.category in ['GENERAL', 'PUJA', 'WELFARE', 'BUILDING', 'ANNADAN', 'EMERGENCY'] &&
-             data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'BANK', 'CARD', 'OTHER'] &&
+             data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'ROCKET', 'BANK', 'CARD', 'QR', 'OTHER'] &&
              data.transactionId is string && data.transactionId.size() >= 2 && data.transactionId.size() <= 100 &&
              data.purpose is string && data.purpose.size() >= 2 && data.purpose.size() <= 300 &&
              data.anonymous is bool &&
              data.receiptNumber is string && data.receiptNumber.size() >= 2 && data.receiptNumber.size() <= 60 &&
              data.status in ['PENDING', 'VERIFIED', 'REJECTED'] &&
+             isOptStr(data, 'screenshotUrl', 350000) &&
+             isOptStr(data, 'rejectionReason', 400) &&
              data.dateMillis is int && data.dateMillis > 0 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -262,7 +269,10 @@ service cloud.firestore {
              data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
              data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
              data.dateMillis is int && data.dateMillis > 0 &&
-             isOptStr(data, 'receiptUrl', 1000) &&
+             isOptStr(data, 'paymentMethod', 40) &&
+             isOptStr(data, 'transactionId', 120) &&
+             isOptStr(data, 'screenshotUrl', 350000) &&
+             isOptStr(data, 'receiptUrl', 350000) &&
              isOptStr(data, 'approvedByUid', 128) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -394,6 +404,7 @@ service cloud.firestore {
     function isValidAreaCampaign(data) {
       return data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 140 &&
              data.campaignTitle is string && data.campaignTitle.size() >= 2 && data.campaignTitle.size() <= 160 &&
+             isOptStr(data, 'occasion', 120) &&
              (data.targetAmount is int || data.targetAmount is float) && data.targetAmount >= 0 && data.targetAmount <= 100000000 &&
              (data.collectedAmount is int || data.collectedAmount is float) && data.collectedAmount >= 0 && data.collectedAmount <= 100000000 &&
              data.entryCount is int && data.entryCount >= 0 &&
@@ -418,6 +429,22 @@ service cloud.firestore {
              data.collectedByUid is string && data.collectedByUid.size() >= 1 && data.collectedByUid.size() <= 128 &&
              isOptStr(data, 'collectedByName', 120) &&
              data.dateMillis is int && data.dateMillis > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSpecialDay(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+             data.occasionType in ['BIRTHDAY_WISH', 'PUJA_FESTIVAL', 'SAMITY_ANNIVERSARY', 'CONGRATULATIONS', 'MEMORIAL', 'SPECIAL_DAY'] &&
+             data.fullDate is string && data.fullDate.size() >= 4 && data.fullDate.size() <= 30 &&
+             data.dateMonthDay is string && data.dateMonthDay.size() >= 4 && data.dateMonthDay.size() <= 10 &&
+             isOptInt(data, 'dateMillis') &&
+             isOptStr(data, 'honoreeName', 140) &&
+             data.greetingMessage is string && data.greetingMessage.size() >= 2 && data.greetingMessage.size() <= 1200 &&
+             (!('themeStyle' in data) || data.themeStyle in ['SAFFRON_GOLD', 'ROYAL_LOTUS', 'FESTIVE_ROSE', 'EMERALD_BLESSING']) &&
+             data.recurringYearly is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isOptStr(data, 'createdByName', 120) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -562,12 +589,12 @@ service cloud.firestore {
          incoming().status == existing().status &&
          incoming().membershipNumber == existing().membershipNumber &&
          incoming().category == existing().category &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bloodGroup', 'photoUrl', 'updatedAt'])) ||
+         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bloodGroup', 'photoUrl', 'birthMonthDay', 'updatedAt'])) ||
         (existing().userId == request.auth.uid &&
          existing().approvalStatus in ['PENDING', 'REJECTED'] &&
          incoming().approvalStatus == 'PENDING' &&
          incoming().status == existing().status &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bloodGroup', 'photoUrl', 'category', 'approvalStatus', 'updatedAt']))
+         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'bloodGroup', 'photoUrl', 'category', 'birthMonthDay', 'approvalStatus', 'updatedAt']))
       );
 
       allow delete: if isValidId(memberId) && isSuperAdmin();
@@ -618,8 +645,11 @@ service cloud.firestore {
         (isSignedIn() && resource.data.memberUid == request.auth.uid);
 
       allow create: if isValidId(incomeId) && isValidIncome(incoming()) &&
-        incoming().recordedByUid == request.auth.uid &&
-        (isSuperAdmin() || hasPermission('MANAGE_FINANCE'));
+        incoming().recordedByUid == request.auth.uid && (
+        isSuperAdmin() ||
+        hasPermission('MANAGE_FINANCE') ||
+        (isApprovedUser() && incoming().memberUid == request.auth.uid && incoming().approvalStatus == 'PENDING')
+      );
 
       allow update: if isValidId(incomeId) && isValidIncome(incoming()) &&
         incoming().recordedByUid == existing().recordedByUid &&
@@ -628,7 +658,7 @@ service cloud.firestore {
         (existing().approvalStatus != 'APPROVED' && (hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_FINANCE')))
       );
 
-      allow delete: if false;
+      allow delete: if isValidId(incomeId) && isSuperAdmin();
     }
 
     match /expenses/{expenseId} {
@@ -648,7 +678,7 @@ service cloud.firestore {
         (existing().approvalStatus != 'APPROVED' && (hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_FINANCE')))
       );
 
-      allow delete: if false;
+      allow delete: if isValidId(expenseId) && isSuperAdmin();
     }
 
     match /donations/{donationId} {
@@ -671,7 +701,7 @@ service cloud.firestore {
         (existing().status != 'VERIFIED' && (hasPermission('MANAGE_DONATIONS') || hasPermission('APPROVE_TRANSACTIONS')))
       );
 
-      allow delete: if false;
+      allow delete: if isValidId(donationId) && isSuperAdmin();
     }
 
     match /funds/{fundId} {
@@ -692,7 +722,10 @@ service cloud.firestore {
 
       allow create: if isValidId(transactionId) && isValidTransaction(incoming()) &&
         incoming().createdByUid == request.auth.uid && (
-        isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
+        isSuperAdmin() ||
+        hasPermission('MANAGE_FINANCE') ||
+        hasPermission('MANAGE_DONATIONS') ||
+        (isApprovedUser() && incoming().type == 'INCOME' && incoming().approvalStatus == 'PENDING')
       );
 
       allow update: if isValidId(transactionId) && isValidTransaction(incoming()) &&
@@ -702,7 +735,7 @@ service cloud.firestore {
         (existing().approvalStatus != 'APPROVED' && hasPermission('APPROVE_TRANSACTIONS'))
       );
 
-      allow delete: if false;
+      allow delete: if isValidId(transactionId) && isSuperAdmin();
     }
 
     match /receipts/{receiptId} {
@@ -719,7 +752,10 @@ service cloud.firestore {
         isValidTimestamp(incoming().createdAt) && (
         isSuperAdmin() || hasPermission('MANAGE_FINANCE') || hasPermission('MANAGE_DONATIONS')
       );
-      allow update, delete: if false;
+      allow update: if isValidId(receiptId) && isSuperAdmin() &&
+        incoming().receiptNumber is string && incoming().receiptNumber.size() >= 2 &&
+        (incoming().amount is int || incoming().amount is float) && incoming().amount > 0;
+      allow delete: if isValidId(receiptId) && isSuperAdmin();
     }
 
     match /events/{eventId} {
@@ -1073,6 +1109,20 @@ service cloud.firestore {
         isSuperAdmin() || hasPermission('MANAGE_BACKUPS')
       );
       allow delete: if false;
+    }
+
+    match /special_days/{dayId} {
+      allow get, list: if isApprovedUser();
+      allow create: if isValidId(dayId) && isSignedIn() && isValidSpecialDay(incoming()) && (
+        isSuperAdmin() || hasPermission('MANAGE_NOTICES') || hasPermission('MANAGE_EVENTS') || hasPermission('MANAGE_NOTIFICATIONS')
+      );
+      allow update: if isValidId(dayId) && isSignedIn() && isValidSpecialDay(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() || hasPermission('MANAGE_NOTICES') || hasPermission('MANAGE_EVENTS') || hasPermission('MANAGE_NOTIFICATIONS')
+      );
+      allow delete: if isValidId(dayId) && (
+        isSuperAdmin() || hasPermission('MANAGE_NOTICES') || hasPermission('MANAGE_EVENTS') || hasPermission('MANAGE_NOTIFICATIONS')
+      );
     }
   }
 }

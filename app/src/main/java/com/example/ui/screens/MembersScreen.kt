@@ -809,10 +809,18 @@ fun MemberFormDialog(
                     }
                 }
                 if (isAdmin) {
-                    Text("Category", style = MaterialTheme.typography.labelSmall)
+                    Text("সদস্যের ধরণ (Category)", style = MaterialTheme.typography.labelSmall)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("GENERAL", "LIFETIME", "PATRON", "YOUTH", "FOUNDER")) { cat ->
-                            FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
+                        items(
+                            listOf(
+                                "GENERAL" to "সাধারণ সদস্য",
+                                "LIFETIME" to "আজীবন সদস্য",
+                                "PATRON" to "উপদেষ্টা / পৃষ্ঠপোষক",
+                                "YOUTH" to "যুব সদস্য",
+                                "FOUNDER" to "প্রতিষ্ঠাতা সদস্য"
+                            )
+                        ) { (cat, label) ->
+                            FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(label) })
                         }
                     }
                 }

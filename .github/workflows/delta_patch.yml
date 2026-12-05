@@ -1,0 +1,68 @@
+name: Build Delta Patches for Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  delta-patches:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Generate delta patches from recent releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/apks /tmp/patches
+          TAG="${{ github.event.release.tag_name }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName -q '.[0].tagName')
+          fi
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir /tmp/apks/new || true
+          NEW_APK=$(ls /tmp/apks/new/*.apk | head -n 1 || true)
+          if [ -z "$NEW_APK" ]; then
+            echo "No APK asset in release $TAG, skipping delta patch generation."
+            exit 0
+          fi
+
+          TO_CODE=$(python3 -c '
+          import re, sys
+          parts = [int(x) for x in re.findall(r"\d+", sys.argv[1])]
+          print(parts[-1] if parts else 1)
+          ' "$TAG")
+
+          PREV_TAGS=$(gh release list --repo "${{ github.repository }}" --limit 5 --json tagName -q ".[].tagName" | grep -v "^${TAG}$" | head -n 3 || true)
+          MANIFEST="/tmp/patches/update-manifest.json"
+          for OLD_TAG in $PREV_TAGS; do
+            mkdir -p "/tmp/apks/old_${OLD_TAG}"
+            gh release download "$OLD_TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir "/tmp/apks/old_${OLD_TAG}" || continue
+            OLD_APK=$(ls "/tmp/apks/old_${OLD_TAG}"/*.apk | head -n 1 || true)
+            if [ -z "$OLD_APK" ]; then continue; fi
+            FROM_CODE=$(python3 -c '
+          import re, sys
+          parts = [int(x) for x in re.findall(r"\d+", sys.argv[1])]
+          print(parts[-1] if parts else 0)
+          ' "$OLD_TAG")
+            if [ "$FROM_CODE" -gt 0 ] && [ "$TO_CODE" -gt "$FROM_CODE" ]; then
+              python3 scripts/create_delta_patch.py \
+                --old-apk "$OLD_APK" \
+                --new-apk "$NEW_APK" \
+                --from-code "$FROM_CODE" \
+                --to-code "$TO_CODE" \
+                --out-patch "/tmp/patches/delta_v${FROM_CODE}_to_v${TO_CODE}.omp" \
+                --manifest "$MANIFEST"
+            fi
+          done
+
+          if ls /tmp/patches/*.omp 1> /dev/null 2>&1; then
+            gh release upload "$TAG" /tmp/patches/*.omp "$MANIFEST" --repo "${{ github.repository }}" --clobber
+          fi

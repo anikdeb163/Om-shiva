@@ -253,8 +253,8 @@ class CoreOrgRepository(
             val uid = requireUserId()
             require(member.fullName.trim().length >= 2) { "অনুগ্রহ করে সম্পূর্ণ নাম লিখুন।" }
             require(member.phone.trim().length >= 7) { "সঠিক মোবাইল নম্বর প্রদান করুন।" }
-            require(member.documentNumber.trim().length >= 4) { "NID বা জন্ম নিবন্ধন / পাসপোর্ট নম্বর প্রদান করুন।" }
-            require(member.documentImageUrl.isNotBlank()) { "ডকুমেন্টের ছবি আপলোড করা বাধ্যতামূলক।" }
+            require(member.emergencyContact.trim().length >= 7) { "সঠিক জরুরি যোগাযোগ নম্বর প্রদান করুন।" }
+            require(member.category.trim().uppercase() in validMemberCategories) { "সদস্যের ধরণ নির্বাচন করা বাধ্যতামূলক।" }
 
             val phoneClaimKey = normalizePhoneKey(member.phone)
             val emailClaimKey = normalizeEmailKey(member.email)
@@ -314,7 +314,8 @@ class CoreOrgRepository(
                 val currentMemberSnap = tx.get(memberDocRef)
                 val dirRef = db.collection("member_directory").document(memberDocRef.id)
                 val dirSnap = tx.get(dirRef)
-                val cleanCategory = member.category.ifBlank { "GENERAL" }
+                val cleanCategory = sanitizeCategory(member.category)
+                val birthMonthDay = extractBirthMonthDay(member.dateOfBirth)
                 val memberPayload = mutableMapOf<String, Any>(
                     "userId" to uid,
                     "membershipNumber" to membershipNo,
@@ -358,6 +359,7 @@ class CoreOrgRepository(
                             "fullName" to member.fullName.trim().take(120),
                             "bloodGroup" to member.bloodGroup,
                             "photoUrl" to member.photoUrl,
+                            "birthMonthDay" to birthMonthDay,
                             "category" to cleanCategory,
                             "status" to "INACTIVE",
                             "approvalStatus" to "PENDING",
@@ -373,6 +375,7 @@ class CoreOrgRepository(
                             "fullName" to member.fullName.trim().take(120),
                             "bloodGroup" to member.bloodGroup,
                             "photoUrl" to member.photoUrl,
+                            "birthMonthDay" to birthMonthDay,
                             "category" to cleanCategory,
                             "approvalStatus" to "PENDING",
                             "updatedAt" to FieldValue.serverTimestamp()
@@ -769,6 +772,7 @@ class CoreOrgRepository(
         val approvalStatus = memberSnap.getString("approvalStatus")?.takeIf { it.isNotBlank() } ?: "PENDING"
         val joiningDate = memberSnap.getString("joiningDate") ?: ""
         val photoUrl = memberSnap.getString("photoUrl") ?: ""
+        val birthMonthDay = extractBirthMonthDay(memberSnap.getString("dateOfBirth").orEmpty())
 
         if (dirSnap == null || !dirSnap.exists()) {
             val createPayload = mapOf(
@@ -777,6 +781,7 @@ class CoreOrgRepository(
                 "fullName" to fullName,
                 "bloodGroup" to bloodGroup,
                 "photoUrl" to photoUrl,
+                "birthMonthDay" to birthMonthDay,
                 "category" to category,
                 "status" to status,
                 "approvalStatus" to approvalStatus,
@@ -791,6 +796,7 @@ class CoreOrgRepository(
                     "fullName" to fullName,
                     "bloodGroup" to bloodGroup,
                     "photoUrl" to photoUrl,
+                    "birthMonthDay" to birthMonthDay,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -802,6 +808,7 @@ class CoreOrgRepository(
                     "fullName" to fullName,
                     "bloodGroup" to bloodGroup,
                     "photoUrl" to photoUrl,
+                    "birthMonthDay" to birthMonthDay,
                     "category" to category,
                     "status" to status,
                     "approvalStatus" to approvalStatus,
@@ -905,7 +912,7 @@ class CoreOrgRepository(
                     "status" to initialStatus,
                     "approvalStatus" to initialApproval,
                     "rejectionReason" to member.rejectionReason.trim(),
-                    "category" to if (isAdminCreating) safeCategory else "GENERAL",
+                    "category" to if (isAdminCreating || initialApproval == "PENDING") safeCategory else "GENERAL",
                     "emergencyContact" to member.emergencyContact.trim(),
                     "qrToken" to qrToken,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -1106,6 +1113,7 @@ class CoreOrgRepository(
                         fullName = privateMember.fullName,
                         bloodGroup = privateMember.bloodGroup,
                         photoUrl = privateMember.photoUrl,
+                        birthMonthDay = extractBirthMonthDay(privateMember.dateOfBirth),
                         category = privateMember.category,
                         status = privateMember.status,
                         approvalStatus = privateMember.approvalStatus,
@@ -1334,6 +1342,60 @@ class CoreOrgRepository(
             ).await()
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, "activity_logs")
+        }
+    }
+
+    companion object {
+        private val bnDigitsMap = mapOf(
+            '০' to '0', '১' to '1', '২' to '2', '৩' to '3', '৪' to '4',
+            '৫' to '5', '৬' to '6', '৭' to '7', '৮' to '8', '৯' to '9'
+        )
+
+        fun normalizeAsciiDigits(raw: String): String =
+            raw.map { bnDigitsMap[it] ?: it }.joinToString("")
+
+        fun extractBirthMonthDay(rawDob: String): String {
+            val cleaned = normalizeAsciiDigits(rawDob).trim()
+            if (cleaned.isBlank()) return ""
+
+            // Try numeric split formats: YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, YYYY/MM/DD, DD.MM.YYYY
+            val parts = cleaned.split('-', '/', '.', ' ')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (parts.size == 3 && parts.all { p -> p.all { it.isDigit() } }) {
+                val p0 = parts[0].toIntOrNull()
+                val p1 = parts[1].toIntOrNull()
+                val p2 = parts[2].toIntOrNull()
+                if (p0 != null && p1 != null && p2 != null) {
+                    val (month, day) = when {
+                        parts[0].length == 4 -> p1 to p2 // YYYY-MM-DD
+                        parts[2].length == 4 -> p1 to p0 // DD-MM-YYYY
+                        p0 > 12 -> p1 to p0
+                        else -> p1 to p0
+                    }
+                    if (month in 1..12 && day in 1..31) {
+                        return "%02d-%02d".format(month, day)
+                    }
+                }
+            } else if (parts.size == 2 && parts.all { p -> p.all { it.isDigit() } }) {
+                val d = parts[0].toIntOrNull()
+                val m = parts[1].toIntOrNull()
+                if (d != null && m != null && m in 1..12 && d in 1..31) {
+                    return "%02d-%02d".format(m, d)
+                }
+            }
+
+            // Fallback text month parsers (e.g., 05 Dec 1996, Dec 05, 1996)
+            val patterns = listOf("dd MMM yyyy", "d MMM yyyy", "dd MMMM yyyy", "d MMMM yyyy", "MMM dd yyyy", "MMM dd, yyyy", "yyyy MMM dd")
+            for (pat in patterns) {
+                val parsed = runCatching {
+                    SimpleDateFormat(pat, Locale.ENGLISH).apply { isLenient = false }.parse(cleaned)
+                }.getOrNull()
+                if (parsed != null) {
+                    return SimpleDateFormat("MM-dd", Locale.ENGLISH).format(parsed)
+                }
+            }
+            return ""
         }
     }
 }

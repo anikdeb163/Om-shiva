@@ -950,6 +950,227 @@ test("Super Admin and APPROVE_MEMBERS admin can approve pending registration whi
   );
 });
 
+test("Super Admin can edit and delete approved financial ledgers while members can submit pending bKash income with screenshot", async () => {
+  const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Devi",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("income").doc("inc_approved").set({
+      category: "FESTIVAL_CONTRIBUTION",
+      amount: 1000,
+      fundId: "general_fund",
+      referenceNumber: "INC-2026-099",
+      description: "Approved festival income",
+      memberUid: ALICE_UID,
+      memberName: "Alice Devi",
+      paymentMethod: "BKASH",
+      transactionId: "TXN999",
+      screenshotUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      approvalStatus: "APPROVED",
+      recordedByUid: SUPER_ADMIN_UID,
+      approvedByUid: SUPER_ADMIN_UID,
+      dateMillis: Date.now() - 2000,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("transactions").doc("tx_inc_inc_approved").set({
+      type: "INCOME",
+      category: "FESTIVAL_CONTRIBUTION",
+      amount: 1000,
+      fundId: "general_fund",
+      referenceNumber: "INC-2026-099",
+      description: "Approved festival income",
+      paymentMethod: "BKASH",
+      transactionId: "TXN999",
+      screenshotUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      approvalStatus: "APPROVED",
+      createdByUid: SUPER_ADMIN_UID,
+      approvedByUid: SUPER_ADMIN_UID,
+      dateMillis: Date.now() - 2000,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("donations").doc("don_verified").set({
+      donorUid: ALICE_UID,
+      donorName: "Alice Devi",
+      amount: 500,
+      category: "PUJA",
+      paymentMethod: "BKASH",
+      transactionId: "DON555",
+      screenshotUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      purpose: "Puja Pushpanjali",
+      anonymous: false,
+      receiptNumber: "RCP-555",
+      status: "VERIFIED",
+      dateMillis: Date.now() - 2000,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("receipts").doc("rcp_don_verified").set({
+      receiptNumber: "RCP-555",
+      ownerUid: ALICE_UID,
+      payerName: "Alice Devi",
+      amount: 500,
+      purpose: "Puja Pushpanjali",
+      issuedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+    });
+  });
 
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
 
+  // Approved member CAN submit PENDING income + tx with bKash screenshot & transactionId
+  await assertSucceeds(
+    aliceDb.collection("income").doc("inc_alice_bkash").set({
+      category: "FESTIVAL_CONTRIBUTION",
+      amount: 750,
+      fundId: "general_fund",
+      referenceNumber: "INC-2026-750",
+      description: "Puja Chanda via bKash",
+      memberUid: ALICE_UID,
+      memberName: "Alice Devi",
+      paymentMethod: "BKASH",
+      transactionId: "BKX887766",
+      screenshotUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      approvalStatus: "PENDING",
+      recordedByUid: ALICE_UID,
+      approvedByUid: "",
+      dateMillis: Date.now() - 500,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("transactions").doc("tx_inc_inc_alice_bkash").set({
+      type: "INCOME",
+      category: "FESTIVAL_CONTRIBUTION",
+      amount: 750,
+      fundId: "general_fund",
+      referenceNumber: "INC-2026-750",
+      description: "Puja Chanda via bKash",
+      paymentMethod: "BKASH",
+      transactionId: "BKX887766",
+      screenshotUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      approvalStatus: "PENDING",
+      createdByUid: ALICE_UID,
+      approvedByUid: "",
+      dateMillis: Date.now() - 500,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 
+  // Member CANNOT self-approve income or delete any financial document
+  await assertFails(
+    aliceDb.collection("income").doc("inc_alice_fake_approved").set({
+      category: "DONATION",
+      amount: 500,
+      fundId: "general_fund",
+      referenceNumber: "INC-FAKE",
+      description: "Fake approved",
+      memberUid: ALICE_UID,
+      memberName: "Alice Devi",
+      approvalStatus: "APPROVED",
+      recordedByUid: ALICE_UID,
+      dateMillis: Date.now() - 500,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("donations").doc("don_verified").delete());
+
+  // Super Admin CAN update and delete approved income, transactions, donations, and receipts
+  await assertSucceeds(
+    superAdminDb.collection("income").doc("inc_approved").update({
+      amount: 1200,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertSucceeds(superAdminDb.collection("income").doc("inc_approved").delete());
+  await assertSucceeds(superAdminDb.collection("transactions").doc("tx_inc_inc_approved").delete());
+  await assertSucceeds(superAdminDb.collection("donations").doc("don_verified").delete());
+  await assertSucceeds(superAdminDb.collection("receipts").doc("rcp_don_verified").delete());
+});
+
+test("Special days greetings and member_directory birthMonthDay enforce role permissions and privacy", async () => {
+  const now = new Date(Date.now() - 3000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Devi",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("administrators").doc(SECRETARY_UID).set({
+      userId: SECRETARY_UID,
+      displayName: "Secretary Admin",
+      role: "GENERAL_SECRETARY",
+      permissions: ["MANAGE_NOTICES"],
+      active: true,
+      assignedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const secretaryDb = testEnv.authenticatedContext(SECRETARY_UID).firestore();
+
+  // Notice admin can create, update, and delete special_days greeting cards
+  await assertSucceeds(
+    secretaryDb.collection("special_days").doc("sd_1").set({
+      title: "Maha Shivaratri Greetings",
+      occasionType: "PUJA_FESTIVAL",
+      fullDate: "2026-02-15",
+      dateMonthDay: "02-15",
+      dateMillis: Date.now(),
+      honoreeName: "All Devotees",
+      greetingMessage: "Har Har Mahadev! Subha Maha Shivaratri!",
+      themeStyle: "SAFFRON_GOLD",
+      recurringYearly: true,
+      createdByUid: SECRETARY_UID,
+      createdByName: "Secretary Admin",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Ordinary approved member can read special_days, but CANNOT create/delete them
+  await assertSucceeds(aliceDb.collection("special_days").get());
+  await assertFails(
+    aliceDb.collection("special_days").doc("sd_2").set({
+      title: "Unauthorized Day",
+      occasionType: "SPECIAL_DAY",
+      fullDate: "2026-03-01",
+      dateMonthDay: "03-01",
+      greetingMessage: "Test",
+      recurringYearly: true,
+      createdByUid: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("special_days").doc("sd_1").delete());
+
+  // Notice admin can delete special_days
+  await assertSucceeds(secretaryDb.collection("special_days").doc("sd_1").delete());
+});

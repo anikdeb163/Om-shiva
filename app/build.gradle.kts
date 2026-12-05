@@ -16,10 +16,20 @@ android {
     applicationId = "com.Om.shiva"
     minSdk = 24
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.0.4"
+    versionCode = 6
+    versionName = "1.0.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  androidResources {
+    localeFilters += listOf("bn", "en")
+  }
+
+  packaging {
+    resources {
+      excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/*.kotlin_module", "DebugProbesKt.bin")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

@@ -67,11 +67,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.data.CommunityAndOpsRepository
 import com.example.data.CoreOrgRepository
 import com.example.data.FinanceAndEventsRepository
+import com.example.data.GitHubUpdateChecker
 import com.example.data.MonthlyChandaRepository
 import com.example.data.PreferencesManager
+import com.example.data.SmartApkUpdater
+import com.example.data.UpdateDownloadState
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
@@ -355,15 +363,21 @@ private fun OmShivaAuthenticatedShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val actionMessage by vm.actionMessage.collectAsState()
     val appVersions by vm.appVersions.collectAsState()
+    val ghRelease by vm.githubRelease.collectAsState()
     var dismissedVersionCode by remember { mutableStateOf(0L) }
 
-    val latestVersion = appVersions.maxByOrNull { it.versionCode }
-    val updatePending = latestVersion != null &&
-        latestVersion.versionCode > vm.currentVersionCode &&
-        latestVersion.apkDownloadUrl.startsWith("https://")
-    val isMandatoryUpdate = latestVersion != null &&
-        (latestVersion.mandatory || vm.currentVersionCode < latestVersion.minSupportedVersionCode)
-    val showUpdateDialog = updatePending && (isMandatoryUpdate || dismissedVersionCode != latestVersion!!.versionCode)
+    val effectiveUpdate = remember(appVersions, ghRelease, vm.currentVersionCode, vm.currentVersionName) {
+        GitHubUpdateChecker.resolveEffectiveUpdate(
+            firestoreVersions = appVersions,
+            ghRelease = ghRelease,
+            currentVersionCode = vm.currentVersionCode,
+            currentVersionName = vm.currentVersionName
+        )
+    }
+    val isMandatoryUpdate = effectiveUpdate != null &&
+        (effectiveUpdate.mandatory || vm.currentVersionCode < effectiveUpdate.minSupportedVersionCode)
+    val showUpdateDialog = effectiveUpdate != null &&
+        (isMandatoryUpdate || dismissedVersionCode != effectiveUpdate.versionCode)
 
     LaunchedEffect(actionMessage) {
         val msg = actionMessage
@@ -514,16 +528,16 @@ private fun OmShivaAuthenticatedShell(
                             EventsAndMeetingsScreen(vm = vm, initialTab = 1)
                         }
                         composable(Routes.FINANCE) {
-                            FinanceAndDonationsScreen(vm = vm, initialTab = 0)
+                            FinanceAndDonationsScreen(vm = vm, initialTab = 0, onNavigate = navigateTo)
                         }
                         composable(Routes.DONATIONS) {
-                            FinanceAndDonationsScreen(vm = vm, initialTab = 3)
+                            FinanceAndDonationsScreen(vm = vm, initialTab = 3, onNavigate = navigateTo)
                         }
                         composable(Routes.MONTHLY_CHANDA) {
-                            MonthlyChandaScreen(vm = vm, onBack = { navController.popBackStack() })
+                            MonthlyChandaScreen(vm = vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
                         }
                         composable(Routes.AREA_COLLECTION) {
-                            AreaCollectionScreen(vm = vm, onBack = { navController.popBackStack() })
+                            AreaCollectionScreen(vm = vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
                         }
                         composable(Routes.MORE) {
                             MoreServicesHubScreen(vm = vm, onNavigate = navigateTo)
@@ -573,12 +587,16 @@ private fun OmShivaAuthenticatedShell(
         }
     }
 
-    if (showUpdateDialog && latestVersion != null) {
+    if (showUpdateDialog && effectiveUpdate != null) {
         val ctx = LocalContext.current
+        val dlState by vm.updateDownloadState.collectAsState()
         AlertDialog(
             onDismissRequest = {
-                if (!isMandatoryUpdate) {
-                    dismissedVersionCode = latestVersion.versionCode
+                if (!isMandatoryUpdate &&
+                    dlState !is UpdateDownloadState.Downloading &&
+                    dlState !is UpdateDownloadState.Patching
+                ) {
+                    dismissedVersionCode = effectiveUpdate.versionCode
                 }
             },
             title = {
@@ -586,28 +604,94 @@ private fun OmShivaAuthenticatedShell(
             },
             text = {
                 Column {
-                    Text("Version ${latestVersion.versionName} (${latestVersion.releaseDate})")
-                    if (latestVersion.changelog.isNotBlank()) {
-                        Text(latestVersion.changelog, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    Text("Version v${effectiveUpdate.versionName} (${effectiveUpdate.releaseDate})")
+                    if (effectiveUpdate.changelog.isNotBlank()) {
+                        Text(effectiveUpdate.changelog, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    when (val st = dlState) {
+                        is UpdateDownloadState.Preparing -> {
+                            Spacer(Modifier.height(10.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(st.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        is UpdateDownloadState.Downloading -> {
+                            Spacer(Modifier.height(10.dp))
+                            if (st.totalBytes > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { (st.downloadedBytes.toFloat() / st.totalBytes.toFloat()).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    "${st.label}\n${SmartApkUpdater.formatBytesMb(st.downloadedBytes)} / ${SmartApkUpdater.formatBytesMb(st.totalBytes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                Text("${st.label} (${SmartApkUpdater.formatBytesMb(st.downloadedBytes)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                        is UpdateDownloadState.Patching -> {
+                            Spacer(Modifier.height(10.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(st.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        is UpdateDownloadState.ReadyToInstall -> {
+                            Spacer(Modifier.height(10.dp))
+                            val info = if (st.usedDelta && st.savedBytes > 0L) {
+                                "মিনিমাল ডেল্টা প্যাচ সম্পন্ন (${SmartApkUpdater.formatBytesMb(st.downloadedBytes)} ডাউনলোড, সাশ্রয় ${SmartApkUpdater.formatBytesMb(st.savedBytes)})।"
+                            } else {
+                                "আপডেট প্যাকেজ প্রস্তুত (${SmartApkUpdater.formatBytesMb(st.downloadedBytes)})।"
+                            }
+                            Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        is UpdateDownloadState.Error -> {
+                            Spacer(Modifier.height(10.dp))
+                            Text(st.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        UpdateDownloadState.Idle -> Unit
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    runCatching {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestVersion.apkDownloadUrl)))
+                when (val st = dlState) {
+                    is UpdateDownloadState.ReadyToInstall -> {
+                        Button(onClick = { vm.installPreparedApk(ctx, st.apkFile) }) {
+                            Text("ইনস্টল করুন")
+                        }
                     }
-                }) {
-                    Text(strings.downloadApk)
+                    is UpdateDownloadState.Preparing,
+                    is UpdateDownloadState.Downloading,
+                    is UpdateDownloadState.Patching -> {
+                        Button(enabled = false, onClick = {}) {
+                            Text("চলছে...")
+                        }
+                    }
+                    else -> {
+                        Button(onClick = { vm.startSmartApkUpdate(ctx, effectiveUpdate) }) {
+                            Text("স্মার্ট আপডেট")
+                        }
+                    }
                 }
             },
-            dismissButton = if (!isMandatoryUpdate) {
-                {
-                    TextButton(onClick = { dismissedVersionCode = latestVersion.versionCode }) {
-                        Text(strings.cancel)
+            dismissButton = {
+                Row {
+                    if (effectiveUpdate.apkDownloadUrl.startsWith("https://")) {
+                        TextButton(onClick = {
+                            runCatching {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(effectiveUpdate.apkDownloadUrl)))
+                            }
+                        }) {
+                            Text("ব্রাউজার")
+                        }
+                    }
+                    if (!isMandatoryUpdate) {
+                        TextButton(onClick = { dismissedVersionCode = effectiveUpdate.versionCode }) {
+                            Text(strings.cancel)
+                        }
                     }
                 }
-            } else null
+            }
         )
     }
 }

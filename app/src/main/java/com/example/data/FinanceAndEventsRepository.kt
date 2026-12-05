@@ -15,6 +15,7 @@ import com.example.model.MonthlyChandaRecord
 import com.example.model.Notice
 import com.example.model.NotificationItem
 import com.example.model.ReligiousEvent
+import com.example.model.SpecialDayGreeting
 import com.example.model.collectedAmount
 import com.example.model.effectiveFine
 import com.example.model.isPaidStatus
@@ -149,6 +150,9 @@ class FinanceAndEventsRepository(
         memberUid: String,
         memberName: String,
         receiptUrl: String,
+        paymentMethod: String = "CASH",
+        transactionId: String = "",
+        screenshotUrl: String = "",
         autoApprove: Boolean
     ): Result<Unit> {
         return try {
@@ -167,8 +171,12 @@ class FinanceAndEventsRepository(
                     "description" to description.trim(),
                     "memberUid" to memberUid,
                     "memberName" to memberName.trim(),
+                    "paymentMethod" to paymentMethod.ifBlank { "CASH" },
+                    "transactionId" to transactionId.trim(),
+                    "screenshotUrl" to screenshotUrl,
                     "receiptUrl" to receiptUrl,
                     "approvalStatus" to status,
+                    "rejectionReason" to "",
                     "recordedByUid" to uid,
                     "approvedByUid" to if (autoApprove) uid else "",
                     "dateMillis" to nowMillis,
@@ -184,6 +192,9 @@ class FinanceAndEventsRepository(
                     "fundId" to fundId,
                     "referenceNumber" to refNo,
                     "description" to description.trim(),
+                    "paymentMethod" to paymentMethod.ifBlank { "CASH" },
+                    "transactionId" to transactionId.trim(),
+                    "screenshotUrl" to screenshotUrl,
                     "receiptUrl" to receiptUrl,
                     "approvalStatus" to status,
                     "createdByUid" to uid,
@@ -194,12 +205,81 @@ class FinanceAndEventsRepository(
                 )
             ).await()
             recalculateVerifiedFinancials()
-            coreRepo.logActivity(uid, "RECORD_INCOME", "income", docRef.id, "₹$amount ($category)")
+            coreRepo.logActivity(uid, "RECORD_INCOME", "income", docRef.id, "৳$amount ($category, $paymentMethod)")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, "income")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateIncome(
+        incomeId: String,
+        category: String,
+        amount: Double,
+        fundId: String,
+        description: String,
+        paymentMethod: String,
+        transactionId: String,
+        receiptUrl: String = ""
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(amount > 0) { "Amount must be greater than zero" }
+            db.collection("income").document(incomeId).update(
+                mapOf(
+                    "category" to category,
+                    "amount" to amount,
+                    "fundId" to fundId,
+                    "description" to description.trim(),
+                    "paymentMethod" to paymentMethod.ifBlank { "CASH" },
+                    "transactionId" to transactionId.trim(),
+                    "receiptUrl" to receiptUrl,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            runCatching {
+                val txRef = db.collection("transactions").document("tx_inc_$incomeId")
+                if (txRef.get().await().exists()) {
+                    txRef.update(
+                        mapOf(
+                            "category" to category,
+                            "amount" to amount,
+                            "fundId" to fundId,
+                            "description" to description.trim(),
+                            "paymentMethod" to paymentMethod.ifBlank { "CASH" },
+                            "transactionId" to transactionId.trim(),
+                            "receiptUrl" to receiptUrl,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "UPDATE_INCOME", "income", incomeId, "Updated ৳$amount ($category)")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "income/$incomeId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteIncome(incomeId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("income").document(incomeId).delete().await()
+            runCatching { db.collection("transactions").document("tx_inc_$incomeId").delete().await() }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "DELETE_INCOME", "income", incomeId, "Deleted income entry")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "income/$incomeId")
             Result.failure(e)
         }
     }
@@ -255,7 +335,7 @@ class FinanceAndEventsRepository(
                 )
             ).await()
             recalculateVerifiedFinancials()
-            coreRepo.logActivity(uid, "RECORD_EXPENSE", "expenses", docRef.id, "₹$amount ($category)")
+            coreRepo.logActivity(uid, "RECORD_EXPENSE", "expenses", docRef.id, "৳$amount ($category)")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -265,24 +345,102 @@ class FinanceAndEventsRepository(
         }
     }
 
-    suspend fun approveTransactionItem(collection: String, docId: String, txDocId: String, approve: Boolean): Result<Unit> {
+    suspend fun updateExpense(
+        expenseId: String,
+        category: String,
+        amount: Double,
+        fundId: String,
+        description: String,
+        eventId: String = "",
+        receiptUrl: String = ""
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(amount > 0) { "Amount must be greater than zero" }
+            db.collection("expenses").document(expenseId).update(
+                mapOf(
+                    "category" to category,
+                    "amount" to amount,
+                    "fundId" to fundId,
+                    "description" to description.trim(),
+                    "eventId" to eventId,
+                    "receiptUrl" to receiptUrl,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            runCatching {
+                val txRef = db.collection("transactions").document("tx_exp_$expenseId")
+                if (txRef.get().await().exists()) {
+                    txRef.update(
+                        mapOf(
+                            "category" to category,
+                            "amount" to amount,
+                            "fundId" to fundId,
+                            "description" to description.trim(),
+                            "receiptUrl" to receiptUrl,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "UPDATE_EXPENSE", "expenses", expenseId, "Updated ৳$amount ($category)")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "expenses/$expenseId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteExpense(expenseId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("expenses").document(expenseId).delete().await()
+            runCatching { db.collection("transactions").document("tx_exp_$expenseId").delete().await() }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "DELETE_EXPENSE", "expenses", expenseId, "Deleted expense entry")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "expenses/$expenseId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun approveTransactionItem(
+        collection: String,
+        docId: String,
+        txDocId: String,
+        approve: Boolean,
+        rejectionReason: String = ""
+    ): Result<Unit> {
         return try {
             val uid = requireUserId()
             val newStatus = if (approve) "APPROVED" else "REJECTED"
-            db.collection(collection).document(docId).update(
-                mapOf(
-                    "approvalStatus" to newStatus,
-                    "approvedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            db.collection("transactions").document(txDocId).update(
-                mapOf(
-                    "approvalStatus" to newStatus,
-                    "approvedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "approvalStatus" to newStatus,
+                "approvedByUid" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (collection == "income") {
+                updates["rejectionReason"] = if (approve) "" else rejectionReason.trim()
+            }
+            db.collection(collection).document(docId).update(updates).await()
+            runCatching {
+                val txRef = db.collection("transactions").document(txDocId)
+                if (txRef.get().await().exists()) {
+                    txRef.update(
+                        mapOf(
+                            "approvalStatus" to newStatus,
+                            "approvedByUid" to uid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
             recalculateVerifiedFinancials()
             coreRepo.logActivity(uid, "APPROVE_TX", collection, docId, "status=$newStatus")
             Result.success(Unit)
@@ -302,6 +460,7 @@ class FinanceAndEventsRepository(
         transactionId: String,
         purpose: String,
         anonymous: Boolean,
+        screenshotUrl: String = "",
         canVerifyImmediately: Boolean
     ): Result<Unit> {
         return try {
@@ -317,12 +476,14 @@ class FinanceAndEventsRepository(
                     "donorName" to donorName.trim(),
                     "amount" to amount,
                     "category" to category,
-                    "paymentMethod" to paymentMethod,
+                    "paymentMethod" to paymentMethod.ifBlank { "CASH" },
                     "transactionId" to transactionId.trim().ifBlank { receiptNo },
+                    "screenshotUrl" to screenshotUrl,
                     "purpose" to purpose.trim(),
                     "anonymous" to anonymous,
                     "receiptNumber" to receiptNo,
                     "status" to status,
+                    "rejectionReason" to "",
                     "dateMillis" to nowMillis,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -343,7 +504,7 @@ class FinanceAndEventsRepository(
                 ).await()
                 recalculateVerifiedFinancials()
             }
-            coreRepo.logActivity(uid, "RECORD_DONATION", "donations", docRef.id, "₹$amount ($status)")
+            coreRepo.logActivity(uid, "RECORD_DONATION", "donations", docRef.id, "৳$amount ($status)")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -353,13 +514,14 @@ class FinanceAndEventsRepository(
         }
     }
 
-    suspend fun verifyDonation(donation: DonationRecord, verify: Boolean): Result<Unit> {
+    suspend fun verifyDonation(donation: DonationRecord, verify: Boolean, rejectionReason: String = ""): Result<Unit> {
         return try {
             val uid = requireUserId()
             val newStatus = if (verify) "VERIFIED" else "REJECTED"
             db.collection("donations").document(donation.id).update(
                 mapOf(
                     "status" to newStatus,
+                    "rejectionReason" to if (verify) "" else rejectionReason.trim(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -383,6 +545,70 @@ class FinanceAndEventsRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "donations/${donation.id}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateDonation(
+        donation: DonationRecord,
+        donorName: String,
+        amount: Double,
+        category: String,
+        paymentMethod: String,
+        transactionId: String,
+        purpose: String,
+        anonymous: Boolean
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(amount > 0) { "Donation amount must be positive" }
+            db.collection("donations").document(donation.id).update(
+                mapOf(
+                    "donorName" to donorName.trim(),
+                    "amount" to amount,
+                    "category" to category,
+                    "paymentMethod" to paymentMethod.ifBlank { "CASH" },
+                    "transactionId" to transactionId.trim().ifBlank { donation.receiptNumber },
+                    "purpose" to purpose.trim(),
+                    "anonymous" to anonymous,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            runCatching {
+                val rcpRef = db.collection("receipts").document("rcp_${donation.id}")
+                if (rcpRef.get().await().exists()) {
+                    rcpRef.update(
+                        mapOf(
+                            "payerName" to if (anonymous) "Anonymous" else donorName.trim(),
+                            "amount" to amount,
+                            "purpose" to purpose.trim()
+                        )
+                    ).await()
+                }
+            }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "UPDATE_DONATION", "donations", donation.id, "Updated ৳$amount ($donorName)")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "donations/${donation.id}")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDonation(donationId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("donations").document(donationId).delete().await()
+            runCatching { db.collection("receipts").document("rcp_$donationId").delete().await() }
+            recalculateVerifiedFinancials()
+            coreRepo.logActivity(uid, "DELETE_DONATION", "donations", donationId, "Deleted donation record")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "donations/$donationId")
             Result.failure(e)
         }
     }
@@ -786,6 +1012,7 @@ class FinanceAndEventsRepository(
             val payload = mutableMapOf<String, Any>(
                 "areaName" to campaign.areaName.trim(),
                 "campaignTitle" to campaign.campaignTitle.trim(),
+                "occasion" to campaign.occasion.trim(),
                 "targetAmount" to campaign.targetAmount.coerceAtLeast(0.0),
                 "collectedAmount" to campaign.collectedAmount.coerceAtLeast(0.0),
                 "entryCount" to campaign.entryCount.coerceAtLeast(0L),
@@ -909,6 +1136,80 @@ class FinanceAndEventsRepository(
             }
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "area_campaigns/$campaignId")
+        }
+    }
+
+    // =========================================================================
+    // SPECIAL DAYS & BIRTHDAY GREETINGS (বিশেষ দিন ও জন্মদিনের শুভেচ্ছা)
+    // =========================================================================
+
+    fun observeSpecialDays(): Flow<List<SpecialDayGreeting>> {
+        val uid = auth.currentUser?.uid ?: ""
+        if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("special_days")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(SpecialDayGreeting::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.dateMonthDay }
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "special_days")
+                throw error
+            }
+    }
+
+    suspend fun saveSpecialDay(day: SpecialDayGreeting): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            require(day.title.trim().length >= 2) { "অনুগ্রহ করে শিরোনাম লিখুন।" }
+            require(day.greetingMessage.trim().length >= 2) { "শুভেচ্ছা বার্তা লিখুন।" }
+            require(day.dateMonthDay.trim().length >= 4) { "সঠিক তারিখ নির্বাচন করুন।" }
+            val isNew = day.id.isBlank()
+            val docRef = if (isNew) db.collection("special_days").document() else db.collection("special_days").document(day.id)
+            val actorName = day.createdByName.ifBlank { auth.currentUser?.displayName ?: "Admin" }
+            val payload = mutableMapOf<String, Any>(
+                "title" to day.title.trim(),
+                "occasionType" to day.occasionType,
+                "fullDate" to day.fullDate.trim(),
+                "dateMonthDay" to day.dateMonthDay.trim(),
+                "dateMillis" to day.dateMillis,
+                "honoreeName" to day.honoreeName.trim(),
+                "greetingMessage" to day.greetingMessage.trim(),
+                "themeStyle" to day.themeStyle.ifBlank { "SAFFRON_GOLD" },
+                "recurringYearly" to day.recurringYearly,
+                "createdByUid" to day.createdByUid.ifBlank { uid },
+                "createdByName" to actorName.take(120),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+            } else {
+                docRef.update(payload).await()
+            }
+            coreRepo.logActivity(uid, if (isNew) "CREATE_SPECIAL_DAY" else "UPDATE_SPECIAL_DAY", "special_days", docRef.id, day.title)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "special_days")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSpecialDay(dayId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("special_days").document(dayId).delete().await()
+            coreRepo.logActivity(uid, "DELETE_SPECIAL_DAY", "special_days", dayId, "Removed special day greeting")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "special_days/$dayId")
+            Result.failure(e)
         }
     }
 }

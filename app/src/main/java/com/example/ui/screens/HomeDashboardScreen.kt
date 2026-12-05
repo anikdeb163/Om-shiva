@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.config.SuperAdminConfig
+import com.example.data.GitHubUpdateChecker
 import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
 import com.example.model.collectedAmount
@@ -111,8 +112,10 @@ fun HomeDashboardScreen(
     val chandaList by vm.monthlyChandaList.collectAsState()
     val areaCampaigns by vm.areaCampaigns.collectAsState()
     val versions by vm.appVersions.collectAsState()
+    val ghRelease by vm.githubRelease.collectAsState()
     val membersState by vm.membersState.collectAsState()
     val publicDirectoryState by vm.publicDirectoryMembers.collectAsState()
+    val specialDays by vm.specialDays.collectAsState()
     val lang by vm.language.collectAsState()
 
     val unreadCount = notifications.count { !it.readByUids.contains(vm.currentUserId) }
@@ -128,8 +131,13 @@ fun HomeDashboardScreen(
         it.isUnpaidDue() && (it.status == "OVERDUE" || it.effectiveFine() > 0.0 || (it.dueDateMillis in 1 until nowMillis))
     }
 
-    val latestVersion = versions.maxByOrNull { it.versionCode }
-    val hasUpdate = latestVersion != null && latestVersion.versionCode > vm.currentVersionCode
+    val effectiveUpdate = GitHubUpdateChecker.resolveEffectiveUpdate(
+        firestoreVersions = versions,
+        ghRelease = ghRelease,
+        currentVersionCode = vm.currentVersionCode,
+        currentVersionName = vm.currentVersionName
+    )
+    val hasUpdate = effectiveUpdate != null
 
     Column(
         modifier = Modifier
@@ -360,7 +368,7 @@ fun HomeDashboardScreen(
             }
 
             // App Update Banner
-            if (hasUpdate && latestVersion != null) {
+            if (hasUpdate && effectiveUpdate != null) {
                 item {
                     OmCard(onClick = { onNavigate(Routes.APP_UPDATES) }) {
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -368,12 +376,12 @@ fun HomeDashboardScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (latestVersion.mandatory) strings.mandatoryUpdate else strings.updateAvailable,
+                                    text = if (effectiveUpdate.mandatory) strings.mandatoryUpdate else strings.updateAvailable,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = SaffronPrimary
                                 )
                                 Text(
-                                    text = "v${latestVersion.versionName} • ${latestVersion.description}",
+                                    text = "v${effectiveUpdate.versionName} • ${effectiveUpdate.description}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextSecondary
                                 )
@@ -544,8 +552,30 @@ fun HomeDashboardScreen(
             // Birthday & Special Day Preview
             item {
                 val memberList = (membersState as? UiState.Success)?.data ?: emptyList()
-                val canViewAllBirthdays = access.has(com.example.model.OrgPermission.MANAGE_MEMBERS) ||
-                    access.has(com.example.model.OrgPermission.APPROVE_MEMBERS)
+                val dirMembers = (publicDirectoryState as? UiState.Success)?.data ?: emptyList()
+                val todayMonthDay = java.text.SimpleDateFormat("MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())
+                val todayBirthdayNames = buildSet {
+                    memberList.filter {
+                        it.approvalStatus == "APPROVED" &&
+                            com.example.data.CoreOrgRepository.extractBirthMonthDay(it.dateOfBirth) == todayMonthDay
+                    }.forEach { add(it.fullName) }
+                    dirMembers.filter {
+                        it.approvalStatus == "APPROVED" && it.birthMonthDay == todayMonthDay
+                    }.forEach { add(it.fullName) }
+                }
+                val todaySpecialDays = specialDays.filter { it.dateMonthDay == todayMonthDay }
+                val totalKnownBirthdays = maxOf(
+                    dirMembers.count { it.approvalStatus == "APPROVED" && it.birthMonthDay.isNotBlank() },
+                    memberList.count { it.approvalStatus == "APPROVED" && it.dateOfBirth.isNotBlank() }
+                )
+
+                val previewSubtitle = when {
+                    todayBirthdayNames.isNotEmpty() -> "আজকের শুভ জন্মদিন: ${todayBirthdayNames.joinToString(", ")}! শুভেচ্ছা পাঠান"
+                    todaySpecialDays.isNotEmpty() -> "আজকের বিশেষ দিন: ${todaySpecialDays.first().title} • শুভেচ্ছা দেখুন"
+                    specialDays.isNotEmpty() || totalKnownBirthdays > 0 -> "সদস্যদের জন্মদিন ($totalKnownBirthdays) ও বিশেষ দিন (${specialDays.size}) ক্যালেন্ডার"
+                    else -> "ধর্মীয় উৎসব, বিশেষ দিন ও সদস্যদের জন্মদিন ক্যালেন্ডার দেখুন"
+                }
+
                 OmCard(onClick = { onNavigate(Routes.BIRTHDAYS) }) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Cake, contentDescription = null, tint = SaffronPrimary)
@@ -553,10 +583,9 @@ fun HomeDashboardScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.birthdayReminders, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (canViewAllBirthdays) "সংরক্ষিত জন্মদিন প্রোফাইল: ${memberList.count { it.dateOfBirth.isNotBlank() }}"
-                                else "ধর্মীয় উৎসব ও ব্যক্তিগত জন্মদিন ক্যালেন্ডার দেখুন",
+                                text = previewSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
+                                color = if (todayBirthdayNames.isNotEmpty() || todaySpecialDays.isNotEmpty()) SaffronPrimary else TextSecondary
                             )
                         }
                     }

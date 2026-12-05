@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -8,11 +9,14 @@ import com.example.BuildConfig
 import com.example.config.SuperAdminConfig
 import com.example.data.CommunityAndOpsRepository
 import com.example.data.CoreOrgRepository
+import com.example.data.EffectiveAppUpdate
 import com.example.data.FinanceAndEventsRepository
 import com.example.data.GitHubReleaseInfo
 import com.example.data.GitHubUpdateChecker
 import com.example.data.MonthlyChandaRepository
 import com.example.data.PreferencesManager
+import com.example.data.SmartApkUpdater
+import com.example.data.UpdateDownloadState
 import com.example.localization.AppLang
 import com.example.model.ActivityLog
 import com.example.model.Administrator
@@ -45,6 +49,7 @@ import com.example.model.Poll
 import com.example.model.PollVote
 import com.example.model.PublicMemberProfile
 import com.example.model.ReligiousEvent
+import com.example.model.SpecialDayGreeting
 import com.example.model.Suggestion
 import com.example.model.UserAccount
 import com.example.model.WelfareApplication
@@ -99,6 +104,10 @@ class OmShivaViewModel(
     val currentUserId: String
 ) : ViewModel() {
 
+    companion object {
+        const val DEFAULT_GITHUB_REPO = "anikdeb163/Om-shiva"
+    }
+
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
@@ -108,8 +117,14 @@ class OmShivaViewModel(
     private val _githubRelease = MutableStateFlow<GitHubReleaseInfo?>(null)
     val githubRelease: StateFlow<GitHubReleaseInfo?> = _githubRelease.asStateFlow()
 
+    private val _githubCheckError = MutableStateFlow<String?>(null)
+    val githubCheckError: StateFlow<String?> = _githubCheckError.asStateFlow()
+
     private val _lastExportedBackupFile = MutableStateFlow<java.io.File?>(null)
     val lastExportedBackupFile: StateFlow<java.io.File?> = _lastExportedBackupFile.asStateFlow()
+
+    private val _updateDownloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val updateDownloadState: StateFlow<UpdateDownloadState> = _updateDownloadState.asStateFlow()
 
     val language: StateFlow<AppLang> = prefs.languageFlow.stateIn(
         scope = viewModelScope,
@@ -331,6 +346,12 @@ class OmShivaViewModel(
             else financeRepo.observeEvents()
         }.toSafeList(emptyList(), "events")
 
+    val specialDays: StateFlow<List<SpecialDayGreeting>> =
+        accessContext.flatMapLatest { ctx ->
+            if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
+            else financeRepo.observeSpecialDays()
+        }.toSafeList(emptyList(), "specialDays")
+
     val meetings: StateFlow<List<Meeting>> =
         accessContext.flatMapLatest { ctx ->
             if (!ctx.isApprovedMemberAccess) flowOf(emptyList())
@@ -434,13 +455,18 @@ class OmShivaViewModel(
             }
         }
         viewModelScope.launch {
-            orgInfo.collect { info ->
-                val repo = info?.githubRepo?.trim().orEmpty()
-                if (repo.contains("/") && repo != lastAutoCheckedRepo) {
-                    lastAutoCheckedRepo = repo
-                    checkGitHubLatestRelease(repo, silent = true)
+            combine(accessContext, orgInfo) { ctx, info -> ctx to info }
+                .collect { (ctx, info) ->
+                    if (ctx.isApprovedMemberAccess) {
+                        val repo = info?.githubRepo?.trim()
+                            ?.takeIf { it.contains("/") }
+                            ?: DEFAULT_GITHUB_REPO
+                        if (repo != lastAutoCheckedRepo) {
+                            lastAutoCheckedRepo = repo
+                            checkGitHubLatestRelease(repo, silent = true)
+                        }
+                    }
                 }
-            }
         }
         viewModelScope.launch {
             accessContext.collect { ctx ->
@@ -689,28 +715,104 @@ class OmShivaViewModel(
         runAction("Fund created") { financeRepo.createFund(name, category) }
     }
 
-    fun recordIncome(category: String, amount: Double, fundId: String, description: String, memberName: String) {
+    fun recordIncome(
+        category: String,
+        amount: Double,
+        fundId: String,
+        description: String,
+        memberName: String,
+        paymentMethod: String = "CASH",
+        transactionId: String = "",
+        screenshotUri: Uri? = null
+    ) {
         val autoApprove = accessContext.value.has(OrgPermission.APPROVE_TRANSACTIONS)
-        runAction("Income recorded") {
-            financeRepo.recordIncome(category, amount, fundId, description, currentUserId, memberName, "", autoApprove)
+        viewModelScope.launch {
+            _isBusy.value = true
+            var finalScreenshot = ""
+            if (screenshotUri != null) {
+                val up = communityRepo.prepareFirestoreImage("finance_receipts", screenshotUri)
+                if (up.isFailure) {
+                    _isBusy.value = false
+                    _actionMessage.value = "Screenshot error: ${up.exceptionOrNull()?.localizedMessage ?: "Failed to process image"}"
+                    return@launch
+                }
+                finalScreenshot = up.getOrNull().orEmpty()
+            }
+            val res = financeRepo.recordIncome(
+                category = category,
+                amount = amount,
+                fundId = fundId,
+                description = description,
+                memberUid = currentUserId,
+                memberName = memberName,
+                receiptUrl = "",
+                paymentMethod = paymentMethod,
+                transactionId = transactionId,
+                screenshotUrl = finalScreenshot,
+                autoApprove = autoApprove
+            )
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { if (autoApprove) "আয় খাত সংরক্ষিত হয়েছে" else "আয় ও পেমেন্ট প্রমাণ অনুমোদনের জন্য জমা হয়েছে" },
+                onFailure = { it.localizedMessage ?: "Failed to record income" }
+            )
+        }
+    }
+
+    fun updateIncome(
+        incomeId: String,
+        category: String,
+        amount: Double,
+        fundId: String,
+        description: String,
+        paymentMethod: String,
+        transactionId: String
+    ) {
+        runAction("আয় তথ্য হালনাগাদ হয়েছে") {
+            financeRepo.updateIncome(incomeId, category, amount, fundId, description, paymentMethod, transactionId)
+        }
+    }
+
+    fun deleteIncome(incomeId: String) {
+        runAction("আয় এন্ট্রি ডিলিট করা হয়েছে") {
+            financeRepo.deleteIncome(incomeId)
         }
     }
 
     fun recordExpense(category: String, amount: Double, fundId: String, description: String, eventId: String) {
         val autoApprove = accessContext.value.has(OrgPermission.APPROVE_TRANSACTIONS)
-        runAction("Expense recorded") {
+        runAction("ব্যয় সংরক্ষিত হয়েছে") {
             financeRepo.recordExpense(category, amount, fundId, description, eventId, "", autoApprove)
         }
     }
 
-    fun approveIncome(income: FinanceIncome, approve: Boolean) {
-        runAction(if (approve) "Income approved" else "Income rejected") {
-            financeRepo.approveTransactionItem("income", income.id, "tx_inc_${income.id}", approve)
+    fun updateExpense(
+        expenseId: String,
+        category: String,
+        amount: Double,
+        fundId: String,
+        description: String,
+        eventId: String = ""
+    ) {
+        runAction("ব্যয় তথ্য হালনাগাদ হয়েছে") {
+            financeRepo.updateExpense(expenseId, category, amount, fundId, description, eventId)
+        }
+    }
+
+    fun deleteExpense(expenseId: String) {
+        runAction("ব্যয় এন্ট্রি ডিলিট করা হয়েছে") {
+            financeRepo.deleteExpense(expenseId)
+        }
+    }
+
+    fun approveIncome(income: FinanceIncome, approve: Boolean, rejectionReason: String = "") {
+        runAction(if (approve) "আয় অনুমোদিত হয়েছে" else "আয় প্রত্যাখ্যান করা হয়েছে") {
+            financeRepo.approveTransactionItem("income", income.id, "tx_inc_${income.id}", approve, rejectionReason)
         }
     }
 
     fun approveExpense(expense: FinanceExpense, approve: Boolean) {
-        runAction(if (approve) "Expense approved" else "Expense rejected") {
+        runAction(if (approve) "ব্যয় অনুমোদিত হয়েছে" else "ব্যয় প্রত্যাখ্যান করা হয়েছে") {
             financeRepo.approveTransactionItem("expenses", expense.id, "tx_exp_${expense.id}", approve)
         }
     }
@@ -722,17 +824,65 @@ class OmShivaViewModel(
         method: String,
         txId: String,
         purpose: String,
-        anonymous: Boolean
+        anonymous: Boolean,
+        screenshotUri: Uri? = null
     ) {
         val canVerify = accessContext.value.has(OrgPermission.MANAGE_DONATIONS) || accessContext.value.has(OrgPermission.APPROVE_TRANSACTIONS)
-        runAction("Donation recorded") {
-            financeRepo.recordDonation(donorName, amount, category, method, txId, purpose, anonymous, canVerify)
+        viewModelScope.launch {
+            _isBusy.value = true
+            var finalScreenshot = ""
+            if (screenshotUri != null) {
+                val up = communityRepo.prepareFirestoreImage("finance_receipts", screenshotUri)
+                if (up.isFailure) {
+                    _isBusy.value = false
+                    _actionMessage.value = "Screenshot error: ${up.exceptionOrNull()?.localizedMessage ?: "Failed to process image"}"
+                    return@launch
+                }
+                finalScreenshot = up.getOrNull().orEmpty()
+            }
+            val res = financeRepo.recordDonation(
+                donorName = donorName,
+                amount = amount,
+                category = category,
+                paymentMethod = method,
+                transactionId = txId,
+                purpose = purpose,
+                anonymous = anonymous,
+                screenshotUrl = finalScreenshot,
+                canVerifyImmediately = canVerify
+            )
+            _isBusy.value = false
+            _actionMessage.value = res.fold(
+                onSuccess = { if (canVerify) "অনুদান যাচাই ও সংরক্ষিত হয়েছে" else "অনুদান ও পেমেন্ট প্রমাণ যাচাইয়ের জন্য জমা হয়েছে" },
+                onFailure = { it.localizedMessage ?: "Failed to record donation" }
+            )
         }
     }
 
-    fun verifyDonation(donation: DonationRecord, verify: Boolean) {
-        runAction(if (verify) "Donation verified" else "Donation rejected") {
-            financeRepo.verifyDonation(donation, verify)
+    fun verifyDonation(donation: DonationRecord, verify: Boolean, rejectionReason: String = "") {
+        runAction(if (verify) "অনুদান যাচাইকৃত হয়েছে" else "অনুদান প্রত্যাখ্যান করা হয়েছে") {
+            financeRepo.verifyDonation(donation, verify, rejectionReason)
+        }
+    }
+
+    fun updateDonation(
+        donation: DonationRecord,
+        donorName: String,
+        amount: Double,
+        category: String,
+        paymentMethod: String,
+        transactionId: String,
+        purpose: String,
+        anonymous: Boolean
+    ) {
+        runAction("অনুদানের তথ্য হালনাগাদ হয়েছে") {
+            financeRepo.updateDonation(donation, donorName, amount, category, paymentMethod, transactionId, purpose, anonymous)
+        }
+    }
+
+    fun deleteDonation(donationId: String) {
+        runAction("অনুদান এন্ট্রি ডিলিট করা হয়েছে") {
+            financeRepo.deleteDonation(donationId)
         }
     }
 
@@ -887,6 +1037,18 @@ class OmShivaViewModel(
         runAction("Event deleted") { financeRepo.deleteEvent(eventId) }
     }
 
+    fun saveSpecialDay(day: SpecialDayGreeting) {
+        runAction("বিশেষ দিন ও শুভেচ্ছা বার্তা সংরক্ষিত হয়েছে") {
+            financeRepo.saveSpecialDay(day)
+        }
+    }
+
+    fun deleteSpecialDay(dayId: String) {
+        runAction("বিশেষ দিন মুছে ফেলা হয়েছে") {
+            financeRepo.deleteSpecialDay(dayId)
+        }
+    }
+
     fun saveMeeting(meeting: Meeting) {
         runAction("Meeting saved") { financeRepo.saveMeeting(meeting) }
     }
@@ -996,18 +1158,23 @@ class OmShivaViewModel(
     }
 
     fun checkGitHubLatestRelease(ownerRepo: String, silent: Boolean = false) {
+        val targetRepo = ownerRepo.trim().takeIf { it.contains("/") } ?: DEFAULT_GITHUB_REPO
         viewModelScope.launch {
             if (!silent) _isBusy.value = true
-            val res = GitHubUpdateChecker.fetchLatestRelease(ownerRepo)
+            _githubCheckError.value = null
+            val res = GitHubUpdateChecker.fetchLatestRelease(targetRepo)
             if (!silent) _isBusy.value = false
             res.onSuccess {
                 _githubRelease.value = it
+                _githubCheckError.value = null
                 if (!silent) {
-                    _actionMessage.value = "Latest GitHub release: ${it.tagName}"
+                    _actionMessage.value = "সর্বশেষ GitHub রিলিজ পাওয়া গেছে: ${it.tagName}"
                 }
-            }.onFailure {
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: "GitHub release check failed"
+                _githubCheckError.value = msg
                 if (!silent) {
-                    _actionMessage.value = it.localizedMessage ?: "GitHub release check failed"
+                    _actionMessage.value = msg
                 }
             }
         }
@@ -1030,4 +1197,35 @@ class OmShivaViewModel(
 
     val currentVersionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
     val currentVersionName: String get() = BuildConfig.VERSION_NAME
+
+    fun startSmartApkUpdate(context: Context, effectiveUpdate: EffectiveAppUpdate) {
+        val currentState = _updateDownloadState.value
+        if (currentState is UpdateDownloadState.Preparing ||
+            currentState is UpdateDownloadState.Downloading ||
+            currentState is UpdateDownloadState.Patching
+        ) {
+            return
+        }
+        val repo = orgInfo.value?.githubRepo?.trim()?.takeIf { it.contains("/") } ?: DEFAULT_GITHUB_REPO
+        viewModelScope.launch {
+            SmartApkUpdater.downloadAndPrepareUpdate(
+                context = context.applicationContext,
+                ownerRepo = repo,
+                effectiveUpdate = effectiveUpdate,
+                currentVersionCode = currentVersionCode,
+                onState = { st -> _updateDownloadState.value = st }
+            )
+        }
+    }
+
+    fun installPreparedApk(context: Context, apkFile: java.io.File) {
+        val res = SmartApkUpdater.installDownloadedApk(context, apkFile)
+        res.onFailure { err ->
+            _actionMessage.value = err.localizedMessage ?: "ইনস্টল শুরু করা যায়নি"
+        }
+    }
+
+    fun resetUpdateDownloadState() {
+        _updateDownloadState.value = UpdateDownloadState.Idle
+    }
 }

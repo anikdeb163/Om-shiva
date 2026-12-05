@@ -118,6 +118,9 @@ fun RegistrationSubmissionScreen(
     var permanentAddress by remember(existingMember) { mutableStateOf(existingMember?.permanentAddress.orEmpty()) }
     var occupation by remember(existingMember) { mutableStateOf(existingMember?.occupation.orEmpty()) }
     var emergencyContact by remember(existingMember) { mutableStateOf(existingMember?.emergencyContact.orEmpty()) }
+    var memberCategory by remember(existingMember) {
+        mutableStateOf(existingMember?.category?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: "")
+    }
     var documentType by remember(existingMember) { mutableStateOf(existingMember?.documentType?.ifBlank { "NID" } ?: "NID") }
     var documentNumber by remember(existingMember) { mutableStateOf(existingMember?.documentNumber.orEmpty()) }
 
@@ -270,10 +273,35 @@ fun RegistrationSubmissionScreen(
                     OutlinedTextField(presentAddress, { presentAddress = it }, label = { Text("বর্তমান ঠিকানা") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(permanentAddress, { permanentAddress = it }, label = { Text("স্থায়ী ঠিকানা") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(occupation, { occupation = it }, label = { Text("পেশা") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(emergencyContact, { emergencyContact = it }, label = { Text("জরুরি যোগাযোগ নম্বর") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = emergencyContact,
+                        onValueChange = { emergencyContact = it },
+                        label = { Text("জরুরি যোগাযোগ নম্বর *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("reg_emergency_contact")
+                    )
 
                     Spacer(Modifier.height(4.dp))
-                    Text(strings.documentTypeLabel, style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
+                    Text("সদস্যের ধরণ *", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "GENERAL" to "সাধারণ সদস্য",
+                            "LIFETIME" to "আজীবন সদস্য",
+                            "PATRON" to "উপদেষ্টা / পৃষ্ঠপোষক",
+                            "YOUTH" to "যুব সদস্য",
+                            "FOUNDER" to "প্রতিষ্ঠাতা সদস্য"
+                        ).forEach { (code, label) ->
+                            FilterChip(
+                                selected = memberCategory == code,
+                                onClick = { memberCategory = code },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("reg_category_${code.lowercase()}")
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    Text("${strings.documentTypeLabel} (ঐচ্ছিক)", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("NID" to "NID (জাতীয় পরিচয়পত্র)", "BIRTH_CERT" to "জন্ম নিবন্ধন", "PASSPORT" to "পাসপোর্ট").forEach { (code, label) ->
                             FilterChip(selected = documentType == code, onClick = { documentType = code }, label = { Text(label) })
@@ -283,7 +311,7 @@ fun RegistrationSubmissionScreen(
                     OutlinedTextField(
                         value = documentNumber,
                         onValueChange = { documentNumber = it },
-                        label = { Text("${strings.documentNumberLabel} *") },
+                        label = { Text("${strings.documentNumberLabel} (ঐচ্ছিক)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("reg_doc_number")
                     )
@@ -296,7 +324,7 @@ fun RegistrationSubmissionScreen(
                     ) {
                         Icon(Icons.Default.UploadFile, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (docPhotoUri != null || !existingMember?.documentImageUrl.isNullOrBlank()) "ডকুমেন্ট ছবি পরিবর্তন করুন (সংযুক্ত আছে)" else "${strings.uploadDocumentPhoto} *")
+                        Text(if (docPhotoUri != null || !existingMember?.documentImageUrl.isNullOrBlank()) "ডকুমেন্ট ছবি পরিবর্তন করুন (সংযুক্ত আছে)" else "${strings.uploadDocumentPhoto} (ঐচ্ছিক)")
                     }
 
                     if (docPhotoUri != null) {
@@ -326,12 +354,12 @@ fun RegistrationSubmissionScreen(
                                 localError = "সঠিক মোবাইল নম্বর দিন।"
                                 return@Button
                             }
-                            if (documentNumber.trim().length < 4) {
-                                localError = "ডকুমেন্ট নম্বর (কমপক্ষে ৪ অক্ষর) লিখুন।"
+                            if (emergencyContact.trim().length < 7) {
+                                localError = "সঠিক জরুরি যোগাযোগ নম্বর দেওয়া বাধ্যতামূলক।"
                                 return@Button
                             }
-                            if (docPhotoUri == null && existingMember?.documentImageUrl.isNullOrBlank()) {
-                                localError = "পরিচয়পত্রের স্পষ্ট ছবি আপলোড করা বাধ্যতামূলক।"
+                            if (memberCategory.isBlank()) {
+                                localError = "সদস্যের ধরণ নির্বাচন করা বাধ্যতামূলক।"
                                 return@Button
                             }
                             val memberPayload = (existingMember ?: MemberProfile(userId = userAccount.userId)).copy(
@@ -350,7 +378,7 @@ fun RegistrationSubmissionScreen(
                                 emergencyContact = emergencyContact.trim(),
                                 documentType = documentType,
                                 documentNumber = documentNumber.trim(),
-                                category = existingMember?.category?.ifBlank { "GENERAL" } ?: "GENERAL"
+                                category = memberCategory
                             )
                             onSubmit(memberPayload, memberPhotoUri, docPhotoUri, isResubmission)
                         },

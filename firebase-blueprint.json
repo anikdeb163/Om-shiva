@@ -72,6 +72,7 @@
         "status": { "type": "string" },
         "approvalStatus": { "type": "string" },
         "joiningDate": { "type": "string" },
+        "birthMonthDay": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -163,8 +164,12 @@
         "description": { "type": "string" },
         "memberUid": { "type": "string" },
         "memberName": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "screenshotUrl": { "type": "string" },
         "receiptUrl": { "type": "string" },
         "approvalStatus": { "type": "string" },
+        "rejectionReason": { "type": "string" },
         "recordedByUid": { "type": "string" },
         "approvedByUid": { "type": "string" },
         "dateMillis": { "type": "integer" },
@@ -205,10 +210,12 @@
         "category": { "type": "string" },
         "paymentMethod": { "type": "string" },
         "transactionId": { "type": "string" },
+        "screenshotUrl": { "type": "string" },
         "purpose": { "type": "string" },
         "anonymous": { "type": "boolean" },
         "receiptNumber": { "type": "string" },
         "status": { "type": "string" },
+        "rejectionReason": { "type": "string" },
         "dateMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -240,6 +247,9 @@
         "fundId": { "type": "string" },
         "referenceNumber": { "type": "string" },
         "description": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "screenshotUrl": { "type": "string" },
         "receiptUrl": { "type": "string" },
         "approvalStatus": { "type": "string" },
         "createdByUid": { "type": "string" },
@@ -630,6 +640,7 @@
       "properties": {
         "areaName": { "type": "string" },
         "campaignTitle": { "type": "string" },
+        "occasion": { "type": "string" },
         "targetAmount": { "type": "number" },
         "collectedAmount": { "type": "number" },
         "entryCount": { "type": "integer" },
@@ -696,6 +707,27 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["backupType", "status", "storagePath", "recordCount", "createdByUid", "createdAt"]
+    },
+    "SpecialDayGreeting": {
+      "title": "SpecialDayGreeting",
+      "description": "Custom birthday or special occasion greeting card.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "occasionType": { "type": "string" },
+        "fullDate": { "type": "string" },
+        "dateMonthDay": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "honoreeName": { "type": "string" },
+        "greetingMessage": { "type": "string" },
+        "themeStyle": { "type": "string" },
+        "recurringYearly": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "occasionType", "fullDate", "dateMonthDay", "greetingMessage", "recurringYearly", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -735,6 +767,7 @@
     "/app_versions/{versionId}": { "schema": { "$ref": "#/entities/AppVersion" }, "description": "App version releases" },
     "/backups/{backupId}": { "schema": { "$ref": "#/entities/BackupRecord" }, "description": "Backup records" },
     "/identity_claims/{claimId}": { "schema": { "$ref": "#/entities/IdentityClaim" }, "description": "Unique phone/email identity locks" },
-    "/used_transactions/{txId}": { "schema": { "$ref": "#/entities/UsedTransactionClaim" }, "description": "Unique payment transaction locks" }
+    "/used_transactions/{txId}": { "schema": { "$ref": "#/entities/UsedTransactionClaim" }, "description": "Unique payment transaction locks" },
+    "/special_days/{dayId}": { "schema": { "$ref": "#/entities/SpecialDayGreeting" }, "description": "Special days and birthday greeting cards" }
   }
 }

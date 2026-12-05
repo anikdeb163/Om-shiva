@@ -169,6 +169,7 @@ data class PublicMemberProfile(
     val status: String = "ACTIVE",
     val approvalStatus: String = "APPROVED",
     val joiningDate: String = "",
+    val birthMonthDay: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -231,8 +232,12 @@ data class FinanceIncome(
     val description: String = "",
     val memberUid: String = "",
     val memberName: String = "",
+    val paymentMethod: String = "CASH",
+    val transactionId: String = "",
+    val screenshotUrl: String = "",
     val receiptUrl: String = "",
     val approvalStatus: String = "PENDING",
+    val rejectionReason: String = "",
     val recordedByUid: String = "",
     val approvedByUid: String = "",
     val dateMillis: Long = 0L,
@@ -269,10 +274,12 @@ data class DonationRecord(
     val category: String = "GENERAL",
     val paymentMethod: String = "CASH",
     val transactionId: String = "",
+    val screenshotUrl: String = "",
     val purpose: String = "",
     val anonymous: Boolean = false,
     val receiptNumber: String = "",
     val status: String = "PENDING",
+    val rejectionReason: String = "",
     val dateMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -300,6 +307,9 @@ data class LedgerTransaction(
     val fundId: String = "general_fund",
     val referenceNumber: String = "",
     val description: String = "",
+    val paymentMethod: String = "CASH",
+    val transactionId: String = "",
+    val screenshotUrl: String = "",
     val receiptUrl: String = "",
     val approvalStatus: String = "PENDING",
     val createdByUid: String = "",
@@ -630,6 +640,7 @@ data class AreaCampaign(
     @DocumentId val id: String = "",
     val areaName: String = "",
     val campaignTitle: String = "",
+    val occasion: String = "",
     val targetAmount: Double = 0.0,
     val collectedAmount: Double = 0.0,
     val entryCount: Long = 0L,
@@ -688,4 +699,23 @@ data class BackupRecord(
     val createdByUid: String = "",
     val notes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SpecialDayGreeting(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val occasionType: String = "SPECIAL_DAY",
+    val fullDate: String = "",
+    val dateMonthDay: String = "",
+    val dateMillis: Long = 0L,
+    val honoreeName: String = "",
+    val greetingMessage: String = "",
+    val themeStyle: String = "SAFFRON_GOLD",
+    val recurringYearly: Boolean = true,
+    val createdByUid: String = "",
+    val createdByName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )

@@ -100,7 +100,8 @@ import com.example.viewmodel.UiState
 @Composable
 fun MonthlyChandaScreen(
     vm: OmShivaViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigate: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -171,6 +172,10 @@ fun MonthlyChandaScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            com.example.ui.components.ChandaLedgerQuickTabs(
+                activeIndex = 1,
+                onNavigate = onNavigate
+            )
             if (canManageChanda) {
                 ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 16.dp) {
                     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("আমার চাঁদা", maxLines = 1) })
@@ -184,9 +189,10 @@ fun MonthlyChandaScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    PaymentMethodsAndQrCard(
+                    com.example.ui.components.PaymentMethodsAndQrCard(
                         settings = paymentSettings,
                         canCustomize = canCustomizePayment,
+                        showMonthlyMeta = true,
                         onCopy = { label, text ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -628,104 +634,5 @@ fun MonthlyChandaScreen(
             },
             onDismiss = { deletingRecord = null }
         )
-    }
-}
-
-@Composable
-private fun PaymentMethodsAndQrCard(
-    settings: PaymentSettingsDoc?,
-    canCustomize: Boolean,
-    onCopy: (String, String) -> Unit,
-    onCustomize: () -> Unit
-) {
-    val qrText = remember(settings) { if (settings != null) buildPaymentQrText(settings) else "" }
-    OmCard {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.QrCode2, contentDescription = null, tint = SaffronPrimary)
-                    Spacer(Modifier.width(8.dp))
-                    Text("bKash নম্বর ও বাংলা QR পেমেন্ট", style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
-                }
-                if (canCustomize) {
-                    OutlinedButton(onClick = onCustomize) {
-                        Text("কাস্টমাইজ")
-                    }
-                }
-            }
-
-            if (settings == null || (settings.bkashNumber.isBlank() && settings.paymentQrImageUrl.isBlank() && settings.qrPayloadText.isBlank())) {
-                Text(
-                    "এডমিন এখনো bKash নম্বর বা বাংলা QR কোড যোগ করেননি।",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
-                )
-            } else {
-                Text(
-                    "মাসিক চাঁদার হার: ${formatCurrency(settings.defaultMonthlyChanda)} • শেষ তারিখ: প্রতি মাসের ${settings.installmentDueDay} তারিখ",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = SaffronPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "বিলম্ব জরিমানা: ${formatCurrency(settings.fineAmountPerInstallment)} (নির্ধারিত তারিখের পর যোগ হবে)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ErrorCrimson
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (settings.bkashNumber.isNotBlank()) CopyableNumberRow("bKash", settings.bkashNumber, onCopy)
-                        if (settings.paymentInstructions.isNotBlank()) {
-                            Text(settings.paymentInstructions, style = MaterialTheme.typography.labelSmall, color = RoyalBlueAccent)
-                        }
-                    }
-
-                    if (settings.paymentQrImageUrl.isNotBlank()) {
-                        Surface(shape = RoundedCornerShape(12.dp), shadowElevation = 2.dp, color = Color.White) {
-                            OmAsyncOrEncodedImage(
-                                source = settings.paymentQrImageUrl,
-                                contentDescription = "Bangla QR",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(116.dp)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
-                        }
-                    } else if (qrText.isNotBlank()) {
-                        val qrBmp = remember(qrText) { QrCodeUtils.generateQrBitmap(qrText, 280).asImageBitmap() }
-                        Surface(shape = RoundedCornerShape(12.dp), shadowElevation = 2.dp, color = Color.White) {
-                            Image(
-                                bitmap = qrBmp,
-                                contentDescription = "Bangla QR",
-                                modifier = Modifier
-                                    .size(116.dp)
-                                    .padding(6.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CopyableNumberRow(label: String, number: String, onCopy: (String, String) -> Unit) {
-    Surface(color = Color(0xFFF6F7FB), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("$label: $number", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { onCopy(label, number) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "Copy $label", tint = RoyalBlueAccent, modifier = Modifier.size(18.dp))
-            }
-        }
     }
 }
