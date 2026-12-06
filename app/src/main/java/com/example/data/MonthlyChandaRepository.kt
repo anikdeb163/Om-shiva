@@ -133,7 +133,8 @@ class MonthlyChandaRepository(
         monthLabel: String,
         defaultAmount: Double,
         dueDay: Int,
-        members: List<MemberProfile>
+        members: List<MemberProfile>,
+        selectedMemberIds: Set<String>? = null
     ): Result<Int> {
         return try {
             val uid = requireUserId()
@@ -142,7 +143,12 @@ class MonthlyChandaRepository(
             val dueMillis = computeDueDateMillis(cleanMonth, dueDay.coerceIn(1, 28))
             val existingSnaps = db.collection("monthly_dues").whereEqualTo("monthKey", cleanMonth).get().await()
             val existingMemberIds = existingSnaps.documents.mapNotNull { it.getString("memberId") }.toSet()
-            val eligible = members.filter { it.approvalStatus == "APPROVED" && it.status != "SUSPENDED" && it.id !in existingMemberIds }
+            val eligible = members.filter { m ->
+                m.approvalStatus == "APPROVED" &&
+                    m.status != "SUSPENDED" &&
+                    m.id !in existingMemberIds &&
+                    (selectedMemberIds == null || m.id in selectedMemberIds)
+            }
             var createdCount = 0
             for (chunk in eligible.chunked(200)) {
                 val batch = db.batch()
@@ -361,6 +367,13 @@ class MonthlyChandaRepository(
 
             if (isAdminAction) {
                 onFinancialsChanged()
+            } else {
+                coreRepo.notifySuperAdmin(
+                    actorUid = uid,
+                    title = "নতুন মাসিক চাঁদা যাচাই বাকি",
+                    body = "${record.memberName.trim().ifBlank { "একজন সদস্য" }} ${record.monthLabel.ifBlank { cleanMonth }} মাসের চাঁদা ৳${effectivePaid.toInt()} (${prep.normalizedMethod}) পরিশোধের আবেদন করেছেন।",
+                    category = "IMPORTANT"
+                )
             }
             coreRepo.logActivity(uid, "SAVE_MONTHLY_CHANDA", "monthly_dues", targetId, "${record.memberName} • ${record.monthLabel} ($desiredStatus)")
             Result.success(Unit)

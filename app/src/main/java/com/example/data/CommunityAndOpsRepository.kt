@@ -253,6 +253,20 @@ class CommunityAndOpsRepository(
         }
     }
 
+    suspend fun deleteBloodDonor(donorId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("blood_donors").document(donorId).delete().await()
+            coreRepo.logActivity(uid, "DELETE_BLOOD_DONOR", "blood_donors", donorId, "Deleted blood donor $donorId")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "blood_donors/$donorId")
+            Result.failure(e)
+        }
+    }
+
     fun observePolls(): Flow<List<Poll>> {
         val uid = auth.currentUser?.uid ?: ""
         if (uid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
@@ -474,6 +488,30 @@ class CommunityAndOpsRepository(
                 )
             ).await()
             coreRepo.logActivity(uid, "PUBLISH_APP_VERSION", "app_versions", docRef.id, "v$versionName ($versionCode)")
+            runCatching {
+                val cleanTitle = if (mandatory) {
+                    "জরুরি অ্যাপ আপডেট: v${versionName.trim()}"
+                } else {
+                    "নতুন অ্যাপ আপডেট: v${versionName.trim()}"
+                }.take(140)
+                val cleanBody = changelog.trim()
+                    .ifBlank { description.trim() }
+                    .ifBlank { "শিব সংঘ অ্যাপের নতুন সংস্করণ v${versionName.trim()} প্রকাশ হয়েছে।" }
+                    .take(1000)
+                db.collection("notifications").document("upd_v_${versionCode}_${System.currentTimeMillis()}").set(
+                    mapOf(
+                        "title" to cleanTitle,
+                        "body" to cleanBody,
+                        "category" to if (mandatory) "EMERGENCY" else "GENERAL",
+                        "targetType" to "ALL",
+                        "targetUid" to "",
+                        "targetRole" to "",
+                        "sentByUid" to uid,
+                        "readByUids" to emptyList<String>(),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

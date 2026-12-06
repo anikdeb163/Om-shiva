@@ -152,6 +152,6 @@ object ImageEncodingUtils {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Om Shiva Backup JSON"))
+        context.startActivity(Intent.createChooser(intent, "Share Shiva Sangha Backup JSON"))
     }
 }

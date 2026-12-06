@@ -4,7 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +73,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -173,6 +182,41 @@ private fun occasionLabelBn(type: String): String = when (type) {
     else -> "বিশেষ দিন"
 }
 
+@Composable
+private fun TodayCelebrationSparkleOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "celebration_sparkle")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sparkle_phase"
+    )
+    Canvas(modifier = modifier) {
+        val particles = listOf(
+            Triple(0.12f, 0.18f, Color(0xFFFFD54F)),
+            Triple(0.28f, 0.72f, Color(0xFFFF8A80)),
+            Triple(0.45f, 0.25f, Color(0xFFFFFFFF)),
+            Triple(0.62f, 0.68f, Color(0xFFFFE082)),
+            Triple(0.78f, 0.20f, Color(0xFFA7F3D0)),
+            Triple(0.88f, 0.58f, Color(0xFFFFCDD2)),
+            Triple(0.94f, 0.85f, Color(0xFFFFD54F))
+        )
+        particles.forEachIndexed { idx, (fx, fy, col) ->
+            val driftY = ((fy + phase + idx * 0.13f) % 1f) * size.height
+            val driftX = (fx * size.width) + kotlin.math.sin((phase * 6.28f) + idx) * 14f
+            val alpha = 0.25f + 0.45f * kotlin.math.abs(kotlin.math.sin((phase * 3.14f) + idx))
+            drawCircle(
+                color = col.copy(alpha = alpha),
+                radius = 5f + (idx % 3) * 2.5f,
+                center = Offset(driftX, driftY)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
@@ -240,7 +284,7 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     }
     val copyWish: (String) -> Unit = { text ->
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Om Shiva Wish", text))
+        cm.setPrimaryClip(ClipData.newPlainText("শিব সংঘ শুভেচ্ছা", text))
         vm.showMessage("শুভেচ্ছা বার্তা কপি করা হয়েছে")
     }
 
@@ -289,7 +333,14 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                             Text("আজকের শুভ জন্মদিন", style = MaterialTheme.typography.titleMedium, color = SaffronPrimary)
                         }
                         items(todaysBirthdays, key = { "today_${it.id}" }) { bday ->
-                            val wish = "শুভ জন্মদিন ${bday.fullName}! ওম শিব পরিবারের পক্ষ থেকে আপনাকে আন্তরিক শুভেচ্ছা, সুস্বাস্থ্য ও দীর্ঘায়ু কামনা করছি।"
+                            val wish = "শুভ জন্মদিন ${bday.fullName}! শিব সংঘ পরিবারের পক্ষ থেকে আপনাকে আন্তরিক শুভেচ্ছা, সুস্বাস্থ্য ও দীর্ঘায়ু কামনা করছি।"
+                            val badgePulse = rememberInfiniteTransition(label = "bday_pulse_${bday.id}")
+                            val pulseScale by badgePulse.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 1.1f,
+                                animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                                label = "bday_scale_${bday.id}"
+                            )
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 border = BorderStroke(1.2.dp, SacredGold),
@@ -299,11 +350,18 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(Brush.linearGradient(themeGradient("SAFFRON_GOLD")))
-                                        .padding(16.dp)
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TodayCelebrationSparkleOverlay(modifier = Modifier.matchParentSize())
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(color = Color.White.copy(alpha = 0.22f), shape = CircleShape) {
+                                            Surface(
+                                                color = Color.White.copy(alpha = 0.22f),
+                                                shape = CircleShape,
+                                                modifier = Modifier.scale(pulseScale)
+                                            ) {
                                                 Icon(
                                                     Icons.Default.Cake,
                                                     contentDescription = null,
@@ -355,7 +413,7 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                         }
                     } else {
                         items(birthdayMembers, key = { it.id }) { m ->
-                            val wish = "আগাম জন্মদিনের শুভেচ্ছা ${m.fullName}! ওম শিব পরিবারের পক্ষ থেকে শুভকামনা।"
+                            val wish = "আগাম জন্মদিনের শুভেচ্ছা ${m.fullName}! শিব সংঘ পরিবারের পক্ষ থেকে শুভকামনা।"
                             OmCard {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -423,7 +481,7 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                 if (day.honoreeName.isNotBlank()) append(" — ${day.honoreeName}")
                                 append("\n")
                                 append(day.greetingMessage)
-                                append("\n— ওম শিব পরিবার")
+                                append("\n— শিব সংঘ পরিবার")
                             }
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
@@ -435,9 +493,14 @@ fun BirthdaysAndSpecialDaysScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(Brush.linearGradient(themeGradient(day.themeStyle)))
-                                        .padding(16.dp)
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (isToday) {
+                                        TodayCelebrationSparkleOverlay(modifier = Modifier.matchParentSize())
+                                    }
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         Row(
                                             Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,

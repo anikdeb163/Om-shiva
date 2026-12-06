@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Om Shiva"
+rootProject.name = "Shiva Sangha"
 
 include(":app")

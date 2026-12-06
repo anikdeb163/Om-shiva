@@ -27,7 +27,7 @@ object ExcelGenerator {
     fun exportMonthlyChandaExcel(
         context: Context,
         records: List<MonthlyChandaRecord>,
-        reportTitle: String = "Om Shiva Monthly Chanda Report"
+        reportTitle: String = "Shiva Sangha Monthly Chanda Report"
     ): Result<File> = runCatching {
         val headers = listOf(
             "SL",
@@ -93,7 +93,7 @@ object ExcelGenerator {
         }
         writeSimpleXlsx(
             context = context,
-            fileName = "om_shiva_chanda_${System.currentTimeMillis()}.xlsx",
+            fileName = "shiva_sangha_chanda_${System.currentTimeMillis()}.xlsx",
             sheetName = "Monthly Chanda",
             rows = rows
         )
@@ -108,7 +108,7 @@ object ExcelGenerator {
         val paidContributors = entries.count { it.amount > 0.0 }
         val zeroEntries = entries.count { it.amount == 0.0 }
         val rows = buildList {
-            add(listOf("Om Shiva — Area Chanda Collection Report", "Generated: ${dateFmt.format(Date())}"))
+            add(listOf("Shiva Sangha — Area Chanda Collection Report", "Generated: ${dateFmt.format(Date())}"))
             add(
                 listOf(
                     "Total Campaigns: ${campaigns.size}",
@@ -178,7 +178,7 @@ object ExcelGenerator {
         }
         writeSimpleXlsx(
             context = context,
-            fileName = "om_shiva_area_collection_${System.currentTimeMillis()}.xlsx",
+            fileName = "shiva_sangha_area_collection_${System.currentTimeMillis()}.xlsx",
             sheetName = "Area Collection",
             rows = rows
         )

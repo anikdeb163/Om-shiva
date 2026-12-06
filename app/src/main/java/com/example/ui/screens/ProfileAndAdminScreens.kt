@@ -188,7 +188,7 @@ fun ProfileScreen(
             item {
                 OmCard {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(access.userAccount?.displayName ?: "Om Shiva User", style = MaterialTheme.typography.titleLarge)
+                        Text(access.userAccount?.displayName ?: "শিব সংঘ সদস্য", style = MaterialTheme.typography.titleLarge)
                         Text(access.userAccount?.email ?: "", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val roleLabel = if (lang == AppLang.BN) access.role.titleBn else access.role.titleEn
@@ -303,7 +303,7 @@ fun ProfileScreen(
     if (showSignOutConfirm) {
         ConfirmActionDialog(
             title = strings.signOut,
-            message = "Sign out of Om Shiva?",
+            message = "শিব সংঘ থেকে সাইন আউট করতে চান?",
             confirmLabel = strings.signOut,
             isDestructive = true,
             onConfirm = {
@@ -316,7 +316,7 @@ fun ProfileScreen(
 }
 
 @Composable
-fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
+fun AdminControlPanelScreen(vm: OmShivaViewModel, initialTab: Int = 0, onBack: () -> Unit) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val access by vm.accessContext.collectAsState()
@@ -329,7 +329,7 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     val lastBackupFile by vm.lastExportedBackupFile.collectAsState()
     val allMembers = (membersState as? UiState.Success)?.data ?: emptyList()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
     var showAssignAdminDialog by remember { mutableStateOf(false) }
     var adminTargetUid by remember { mutableStateOf("") }
     var adminTargetName by remember { mutableStateOf("") }
@@ -423,7 +423,7 @@ fun AdminControlPanelScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                             }
                         2 -> {
                             item {
-                                var orgName by remember(orgInfo) { mutableStateOf(orgInfo?.organizationName ?: "Om Shiva") }
+                                var orgName by remember(orgInfo) { mutableStateOf(orgInfo?.organizationName ?: "শিব সংঘ") }
                                 var phone by remember(orgInfo) { mutableStateOf(orgInfo?.emergencyPhone ?: "") }
                                 var email by remember(orgInfo) { mutableStateOf(orgInfo?.emergencyEmail ?: "") }
                                 var addr by remember(orgInfo) { mutableStateOf(orgInfo?.officeAddress ?: "") }
@@ -1062,7 +1062,7 @@ fun AppUpdatesScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             )
         }
         var desc by remember(showPublishDialog, activeEdit?.id) {
-            mutableStateOf(activeEdit?.description ?: ghRelease?.releaseName?.ifBlank { "New Om Shiva update" } ?: "New Om Shiva update")
+            mutableStateOf(activeEdit?.description ?: ghRelease?.releaseName?.ifBlank { "নতুন শিব সংঘ আপডেট" } ?: "নতুন শিব সংঘ আপডেট")
         }
         var changelog by remember(showPublishDialog, activeEdit?.id) {
             mutableStateOf(activeEdit?.changelog ?: ghRelease?.releaseNotes?.ifBlank { "Bug fixes and improvements" } ?: "Bug fixes and improvements")

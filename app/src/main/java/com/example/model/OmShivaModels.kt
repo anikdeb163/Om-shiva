@@ -546,7 +546,7 @@ data class ActivityLog(
 data class AppConfigDoc(
     @DocumentId val id: String = "",
     val configType: String = "ORG_INFO",
-    val organizationName: String = "Om Shiva",
+    val organizationName: String = "শিব সংঘ",
     val emergencyPhone: String = "",
     val emergencyEmail: String = "",
     val officeAddress: String = "",

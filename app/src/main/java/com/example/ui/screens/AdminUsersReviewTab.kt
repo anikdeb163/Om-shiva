@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,7 @@ import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.SaffronPrimary
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
+import com.example.util.PdfGenerator
 import com.example.viewmodel.AccessContext
 import com.example.viewmodel.OmShivaViewModel
 
@@ -78,13 +80,18 @@ fun AdminUsersReviewTab(
     onPromoteToAdmin: ((UserAccount, MemberProfile?) -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     var filterStatus by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
     var expandedDocUserIds by remember { mutableStateOf(setOf<String>()) }
     var rejectingTarget by remember { mutableStateOf<Pair<UserAccount, MemberProfile?>?>(null) }
     var suspendingTarget by remember { mutableStateOf<Pair<UserAccount, MemberProfile?>?>(null) }
+    var detailTarget by remember { mutableStateOf<Pair<UserAccount, MemberProfile?>?>(null) }
+    var editingMember by remember { mutableStateOf<MemberProfile?>(null) }
 
-    val canReview = access.has(OrgPermission.MANAGE_MEMBERS) || access.has(OrgPermission.APPROVE_MEMBERS)
+    val canManageMembers = access.has(OrgPermission.MANAGE_MEMBERS)
+    val canApprove = access.has(OrgPermission.APPROVE_MEMBERS)
+    val canReview = canManageMembers || canApprove
 
     val counts = remember(users) {
         mapOf(
@@ -159,7 +166,7 @@ fun AdminUsersReviewTab(
                     val showDoc = expandedDocUserIds.contains(resolvedUid)
                     val rejectNote = u.rejectionReason.ifBlank { member?.rejectionReason.orEmpty() }
 
-                    OmCard {
+                    OmCard(onClick = { detailTarget = u to member }) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -279,6 +286,18 @@ fun AdminUsersReviewTab(
                             }
 
                             Text("UID: $resolvedUid", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+
+                            OutlinedButton(
+                                onClick = { detailTarget = u to member },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_user_details_$resolvedUid")
+                            ) {
+                                Icon(Icons.Default.Visibility, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("বিস্তারিত প্রোফাইল দেখুন", color = RoyalBlueAccent)
+                            }
 
                             if (canReview && !SuperAdminConfig.isSuperAdmin(resolvedUid)) {
                                 Row(
@@ -433,6 +452,60 @@ fun AdminUsersReviewTab(
             },
             dismissButton = {
                 TextButton(onClick = { suspendingTarget = null }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    if (detailTarget != null) {
+        val (u, m) = detailTarget!!
+        val resolvedUid = u.userId.ifBlank { u.id }
+        val profile = m ?: MemberProfile(
+            id = "mem_$resolvedUid",
+            userId = resolvedUid,
+            fullName = u.displayName,
+            phone = u.phone,
+            email = u.email,
+            photoUrl = u.photoUrl,
+            status = if (u.accountStatus == "SUSPENDED") "SUSPENDED" else "INACTIVE",
+            approvalStatus = u.approvalStatus,
+            rejectionReason = u.rejectionReason
+        )
+        AdminMemberDetailDialog(
+            member = profile,
+            userAccount = u,
+            canManageMembers = canManageMembers,
+            canApprove = canApprove,
+            onDismiss = { detailTarget = null },
+            onEdit = {
+                detailTarget = null
+                editingMember = profile
+            },
+            onApprove = if (!SuperAdminConfig.isSuperAdmin(resolvedUid) && (u.approvalStatus != "APPROVED" || u.accountStatus != "ACTIVE")) {
+                {
+                    vm.reviewRegistration(
+                        targetUid = resolvedUid,
+                        memberId = m?.id.orEmpty(),
+                        approve = true
+                    )
+                    detailTarget = null
+                }
+            } else null,
+            onExportCardPdf = {
+                val res = PdfGenerator.exportMembershipCardPdf(context, profile)
+                res.onSuccess { PdfGenerator.sharePdf(context, it) }
+                    .onFailure { vm.showMessage("PDF তৈরি ব্যর্থ হয়েছে: ${it.localizedMessage}") }
+            }
+        )
+    }
+
+    if (editingMember != null) {
+        MemberFormDialog(
+            initial = editingMember!!,
+            isAdmin = canManageMembers,
+            onDismiss = { editingMember = null },
+            onSave = { updated, photoUri ->
+                vm.saveMember(updated, photoUri)
+                editingMember = null
             }
         )
     }

@@ -222,7 +222,7 @@ fun AuthScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.om_shiva_logo),
-                                contentDescription = "Om Shiva Logo",
+                                contentDescription = "Shiva Sangha Logo",
                                 modifier = Modifier
                                     .size(88.dp)
                                     .clip(CircleShape)

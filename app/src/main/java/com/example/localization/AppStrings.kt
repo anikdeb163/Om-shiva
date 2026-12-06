@@ -141,9 +141,9 @@ data class AppStrings(
 
 val BengaliStrings = AppStrings(
     lang = AppLang.BN,
-    appName = "ওম শিব",
+    appName = "শিব সংঘ",
     orgTagline = "ধর্মীয় ও সামাজিক কল্যাণ সংস্থা",
-    signInTitle = "ওম শিব সংগঠনে স্বাগতম",
+    signInTitle = "শিব সংঘে স্বাগতম",
     signInSubtitle = "সদস্য ব্যবস্থাপনা, পূজা ও অনুষ্ঠান, তহবিল এবং সেবা কার্যক্রমে যুক্ত হতে আপনার গুগল অ্যাকাউন্ট দিয়ে সাইন ইন করুন।",
     signInWithGoogle = "Google দিয়ে সাইন ইন করুন",
     signOut = "লগআউট",
@@ -268,9 +268,9 @@ val BengaliStrings = AppStrings(
 
 val EnglishStrings = AppStrings(
     lang = AppLang.EN,
-    appName = "Om Shiva",
+    appName = "Shiva Sangha",
     orgTagline = "Hindu Religious & Social Organization",
-    signInTitle = "Welcome to Om Shiva",
+    signInTitle = "Welcome to Shiva Sangha",
     signInSubtitle = "Sign in with your Google account to access member directory, religious events, treasury, and welfare services.",
     signInWithGoogle = "Sign in with Google",
     signOut = "Logout",

@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -28,10 +30,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -240,8 +245,10 @@ fun PaymentSettingsDialog(
 fun GenerateMonthlyChandaDialog(
     defaultRate: Double,
     defaultDueDay: Int = 10,
+    members: List<MemberProfile> = emptyList(),
+    existingRecords: List<MonthlyChandaRecord> = emptyList(),
     onDismiss: () -> Unit,
-    onGenerate: (monthKey: String, monthLabel: String, amount: Double, dueDay: Int) -> Unit
+    onGenerate: (monthKey: String, monthLabel: String, amount: Double, dueDay: Int, selectedMemberIds: Set<String>?) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val curKey = remember { SimpleDateFormat("yyyy-MM", Locale.ENGLISH).format(Date()) }
@@ -251,15 +258,45 @@ fun GenerateMonthlyChandaDialog(
     var monthLabel by remember { mutableStateOf(curLabel) }
     var amount by remember { mutableStateOf(defaultRate.toInt().toString()) }
     var dueDayText by remember { mutableStateOf(defaultDueDay.coerceIn(1, 28).toString()) }
+    var memberSearch by remember { mutableStateOf("") }
+
+    val approvedMembers = remember(members) {
+        members.filter { it.approvalStatus == "APPROVED" && it.status == "ACTIVE" }
+            .sortedBy { it.fullName }
+    }
+    var selectedIds by remember(approvedMembers) {
+        mutableStateOf(approvedMembers.map { it.id }.toSet())
+    }
+
+    val existingForMonthMemberKeys = remember(existingRecords, monthKey) {
+        val target = monthKey.trim()
+        existingRecords.filter { it.monthKey == target }
+            .flatMap { listOfNotNull(it.memberId.takeIf(String::isNotBlank), it.memberUid.takeIf(String::isNotBlank)) }
+            .toSet()
+    }
+
+    val visibleMembers = remember(approvedMembers, memberSearch) {
+        approvedMembers.filter { m ->
+            memberSearch.isBlank() ||
+                m.fullName.contains(memberSearch, ignoreCase = true) ||
+                m.membershipNumber.contains(memberSearch, ignoreCase = true) ||
+                m.phone.contains(memberSearch, ignoreCase = true)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("মাসের চাঁদা তৈরি করুন") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    "সকল অনুমোদিত সক্রিয় সদস্যের জন্য নির্ধারিত শেষ তারিখসহ এই মাসের চাঁদার কিস্তি তৈরি হবে।",
-                    style = MaterialTheme.typography.bodyMedium,
+                    "নির্বাচিত সক্রিয় সদস্যদের জন্য নির্ধারিত শেষ তারিখসহ এই মাসের চাঁদার কিস্তি তৈরি হবে।",
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 OutlinedTextField(monthKey, { monthKey = it }, label = { Text("Month Key (e.g. 2026-12) *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -268,15 +305,152 @@ fun GenerateMonthlyChandaDialog(
                     OutlinedTextField(amount, { amount = it }, label = { Text("চাঁদার পরিমাণ (৳) *") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(dueDayText, { dueDayText = it }, label = { Text("শেষ দিন (১-২৮)") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
+
+                if (approvedMembers.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "সদস্য নির্বাচন (${selectedIds.size}/${approvedMembers.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = RoyalBlueAccent
+                        )
+                        Row {
+                            TextButton(
+                                onClick = { selectedIds = approvedMembers.map { it.id }.toSet() },
+                                modifier = Modifier.testTag("select_all_chanda_members")
+                            ) { Text("সব নির্বাচন") }
+                            TextButton(
+                                onClick = { selectedIds = emptySet() },
+                                modifier = Modifier.testTag("clear_all_chanda_members")
+                            ) { Text("সব বাতিল") }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = memberSearch,
+                        onValueChange = { memberSearch = it },
+                        placeholder = { Text("সদস্য খুঁজুন...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        visibleMembers.forEach { m ->
+                            val isChecked = m.id in selectedIds
+                            val alreadyCreated = m.id in existingForMonthMemberKeys || (m.userId.isNotBlank() && m.userId in existingForMonthMemberKeys)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedIds = if (isChecked) selectedIds - m.id else selectedIds + m.id
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        selectedIds = if (checked) selectedIds + m.id else selectedIds - m.id
+                                    }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(m.fullName, style = MaterialTheme.typography.bodyMedium)
+                                    Text(m.membershipNumber.ifBlank { m.phone }, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                }
+                                if (alreadyCreated) {
+                                    StatusPill("ইতিমধ্যে তৈরি", "PAID")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             val amt = amount.toDoubleOrNull() ?: 0.0
             val dueDay = (dueDayText.toIntOrNull() ?: defaultDueDay).coerceIn(1, 28)
-            Button(enabled = amt > 0.0 && monthKey.isNotBlank() && monthLabel.isNotBlank(), onClick = {
-                onGenerate(monthKey.trim(), monthLabel.trim(), amt, dueDay)
-            }) { Text("তৈরি করুন") }
+            Button(
+                enabled = amt > 0.0 && monthKey.isNotBlank() && monthLabel.isNotBlank() && (approvedMembers.isEmpty() || selectedIds.isNotEmpty()),
+                onClick = {
+                    val filterSet = if (approvedMembers.isEmpty() || selectedIds.size == approvedMembers.size) null else selectedIds
+                    onGenerate(monthKey.trim(), monthLabel.trim(), amt, dueDay, filterSet)
+                },
+                modifier = Modifier.testTag("confirm_generate_chanda_btn")
+            ) { Text("তৈরি করুন (${selectedIds.size})") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
+    )
+}
+
+@Composable
+fun IndividualMemberPickerDialog(
+    members: List<MemberProfile>,
+    onDismiss: () -> Unit,
+    onSelectMember: (MemberProfile) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var query by remember { mutableStateOf("") }
+    val approved = remember(members, query) {
+        members.filter { it.approvalStatus == "APPROVED" }
+            .filter { m ->
+                query.isBlank() ||
+                    m.fullName.contains(query, ignoreCase = true) ||
+                    m.membershipNumber.contains(query, ignoreCase = true) ||
+                    m.phone.contains(query, ignoreCase = true)
+            }
+            .sortedBy { it.fullName }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ব্যক্তিগত চাঁদার জন্য সদস্য নির্বাচন") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("নাম, আইডি বা ফোন খুঁজুন...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("individual_member_search_input")
+                )
+                if (approved.isEmpty()) {
+                    Text("কোনো অনুমোদিত সদস্য পাওয়া যায়নি।", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(approved, key = { it.id }) { m ->
+                            OmCard(
+                                onClick = { onSelectMember(m) },
+                                modifier = Modifier.testTag("pick_member_${m.id}")
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(m.fullName, style = MaterialTheme.typography.titleSmall)
+                                    Text("${m.membershipNumber} • ${m.phone}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
 }
@@ -739,5 +913,5 @@ fun MemberChandaLedgerDialog(
 
 fun buildPaymentQrText(settings: PaymentSettingsDoc): String {
     if (settings.qrPayloadText.isNotBlank()) return settings.qrPayloadText.trim()
-    return if (settings.bkashNumber.isNotBlank()) "OM_SHIVA_BKASH|${settings.bkashNumber}" else ""
+    return if (settings.bkashNumber.isNotBlank()) "SHIVA_SANGHA_BKASH|${settings.bkashNumber}" else ""
 }

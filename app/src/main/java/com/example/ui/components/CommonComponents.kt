@@ -112,7 +112,7 @@ fun OmTopBar(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.om_shiva_logo),
-                                contentDescription = "Om Shiva",
+                                contentDescription = "শিব সংঘ",
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)

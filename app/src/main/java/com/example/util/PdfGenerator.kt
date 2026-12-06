@@ -98,7 +98,7 @@ object PdfGenerator {
         var pageNum = 1
         var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
         var canvas = page.canvas
-        var y = drawHeader(canvas, "Om Shiva — Member Directory Report", "Generated: ${dateFmt.format(Date())}")
+        var y = drawHeader(canvas, "Shiva Sangha — Member Directory Report", "Generated: ${dateFmt.format(Date())}")
 
         val bodyPaint = TextPaint().apply { color = Color.DKGRAY; textSize = 10.5f; isAntiAlias = true }
         val boldPaint = TextPaint().apply { color = Color.BLACK; textSize = 11f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
@@ -112,14 +112,14 @@ object PdfGenerator {
                 pageNum++
                 page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
                 canvas = page.canvas
-                y = drawHeader(canvas, "Om Shiva — Member Directory (Cont.)", "Page $pageNum")
+                y = drawHeader(canvas, "Shiva Sangha — Member Directory (Cont.)", "Page $pageNum")
             }
             y = drawWrappedText(canvas, "${idx + 1}. ${m.fullName} [${m.membershipNumber}]", 40f, y, 515, boldPaint)
             y = drawWrappedText(canvas, "   Category: ${m.category} | Status: ${m.status} (${m.approvalStatus}) | Blood: ${m.bloodGroup} | Phone: ${m.phone}", 40f, y, 515, bodyPaint)
             y += 6f
         }
         doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_members_${System.currentTimeMillis()}.pdf")
+        savePdfFile(context, doc, "shiva_sangha_members_${System.currentTimeMillis()}.pdf")
     }
 
     fun exportFinancialReportPdf(
@@ -160,13 +160,13 @@ object PdfGenerator {
         )
         buildGridTableReportPdf(
             context = context,
-            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerTitle = "শিব সংঘ — $reportTitle",
             headerSubtitle = "প্রস্তুতকৃত: ${dateFmt.format(Date())}",
             summaryLines = summaryLines,
             columns = columns,
             rows = rows,
             totalRow = listOf("", "সর্বমোট নিট ব্যালেন্স", "", "", "", formatBnTaka(netBalance)),
-            filePrefix = "om_shiva_finance_report"
+            filePrefix = "shiva_sangha_finance_report"
         )
     }
 
@@ -208,7 +208,7 @@ object PdfGenerator {
         }
         buildGridTableReportPdf(
             context = context,
-            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerTitle = "শিব সংঘ — $reportTitle",
             headerSubtitle = "তারিখ: ${shortDateFmt.format(Date())} • মোট এন্ট্রি: ${toBnDigits(incomes.size.toString())} টি",
             summaryLines = listOf(
                 "অনুমোদিত মোট আয়: ${formatBnTaka(approvedSum)}   |   যাচাই অপেক্ষমাণ: ${formatBnTaka(pendingSum)}"
@@ -216,7 +216,7 @@ object PdfGenerator {
             columns = columns,
             rows = rows,
             totalRow = listOf("", "মোট অনুমোদিত আয়", "", "", "", formatBnTaka(approvedSum)),
-            filePrefix = "om_shiva_income_mini_statement"
+            filePrefix = "shiva_sangha_income_mini_statement"
         )
     }
 
@@ -256,7 +256,7 @@ object PdfGenerator {
         }
         buildGridTableReportPdf(
             context = context,
-            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerTitle = "শিব সংঘ — $reportTitle",
             headerSubtitle = "তারিখ: ${shortDateFmt.format(Date())} • মোট এন্ট্রি: ${toBnDigits(expenses.size.toString())} টি",
             summaryLines = listOf(
                 "অনুমোদিত মোট ব্যয়: ${formatBnTaka(approvedSum)}   |   যাচাই অপেক্ষমাণ: ${formatBnTaka(pendingSum)}"
@@ -264,7 +264,7 @@ object PdfGenerator {
             columns = columns,
             rows = rows,
             totalRow = listOf("", "মোট অনুমোদিত ব্যয়", "", "", "", formatBnTaka(approvedSum)),
-            filePrefix = "om_shiva_expense_mini_statement"
+            filePrefix = "shiva_sangha_expense_mini_statement"
         )
     }
 
@@ -314,7 +314,7 @@ object PdfGenerator {
         }
         buildGridTableReportPdf(
             context = context,
-            headerTitle = "ওম শিব সমিতি — $reportTitle",
+            headerTitle = "শিব সংঘ — $reportTitle",
             headerSubtitle = "তারিখ: ${shortDateFmt.format(Date())} • মোট কিস্তি: ${toBnDigits(records.size.toString())} টি",
             summaryLines = listOf(
                 "মোট পরিশোধিত: ${formatBnTaka(totalCollected)}   |   মোট বকেয়া: ${formatBnTaka(totalDue)}   |   জরিমানা: ${formatBnTaka(totalFines)}"
@@ -322,7 +322,7 @@ object PdfGenerator {
             columns = columns,
             rows = rows,
             totalRow = listOf("", "সর্বমোট আদায়", "", "", "", formatBnTaka(totalCollected)),
-            filePrefix = "om_shiva_chanda_mini_statement"
+            filePrefix = "shiva_sangha_chanda_mini_statement"
         )
     }
 
@@ -331,7 +331,7 @@ object PdfGenerator {
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 520, 1).create())
         val canvas = page.canvas
         val rcpNo = record.receiptNumber.ifBlank { record.id.take(10) }
-        var y = drawHeader(canvas, "Om Shiva Samity — Monthly Chanda Receipt", "Receipt No: $rcpNo")
+        var y = drawHeader(canvas, "Shiva Sangha — Monthly Chanda Receipt", "Receipt No: $rcpNo")
 
         val boldPaint = TextPaint().apply { color = Color.BLACK; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
         val bodyPaint = TextPaint().apply { color = Color.DKGRAY; textSize = 11f; isAntiAlias = true }
@@ -356,7 +356,7 @@ object PdfGenerator {
         }
         drawSignatureFooter(canvas, 595f, 520f)
         doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_chanda_receipt_$rcpNo.pdf")
+        savePdfFile(context, doc, "shiva_sangha_chanda_receipt_$rcpNo.pdf")
     }
 
     fun exportAreaCollectionsPdf(
@@ -400,7 +400,7 @@ object PdfGenerator {
         }
         buildGridTableReportPdf(
             context = context,
-            headerTitle = "ওম শিব সমিতি — এলাকার চাঁদা আদায় খাতা",
+            headerTitle = "শিব সংঘ — এলাকার চাঁদা আদায় খাতা",
             headerSubtitle = "এলাকা: $activeAreaLabel • উপলক্ষ্য: $activeOccasionLabel • তারিখ: ${shortDateFmt.format(Date())}",
             summaryLines = listOf(
                 "মোট ক্রমিক: ${toBnDigits(entries.size.toString())} জন (প্রদানকারী: ${toBnDigits(paidContributors.toString())}, ০ টাকা: ${toBnDigits(zeroEntries.toString())})",
@@ -409,7 +409,7 @@ object PdfGenerator {
             columns = columns,
             rows = rows,
             totalRow = listOf("", "সর্বমোট আদায় (${toBnDigits(entries.size.toString())} জন)", "", "", formatBnTaka(totalAmount)),
-            filePrefix = "om_shiva_area_collection"
+            filePrefix = "shiva_sangha_area_collection"
         )
     }
 
@@ -417,7 +417,7 @@ object PdfGenerator {
         val doc = PdfDocument()
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 520, 1).create())
         val canvas = page.canvas
-        var y = drawHeader(canvas, "Om Shiva — Official Donation Receipt", "Receipt No: ${donation.receiptNumber}")
+        var y = drawHeader(canvas, "Shiva Sangha — Official Donation Receipt", "Receipt No: ${donation.receiptNumber}")
 
         val boldPaint = TextPaint().apply { color = Color.BLACK; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
         val bodyPaint = TextPaint().apply { color = Color.DKGRAY; textSize = 11.5f; isAntiAlias = true }
@@ -439,7 +439,7 @@ object PdfGenerator {
         }
         drawSignatureFooter(canvas, 595f, 520f)
         doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_receipt_${donation.receiptNumber}.pdf")
+        savePdfFile(context, doc, "shiva_sangha_receipt_${donation.receiptNumber}.pdf")
     }
 
     private fun buildGridTableReportPdf(
@@ -695,7 +695,7 @@ object PdfGenerator {
         val rightMid = (rightStart + rightEnd) / 2f
         canvas.drawLine(rightStart, lineY, rightEnd, lineY, linePaint)
         canvas.drawText("সভাপতি / কোষাধ্যক্ষের স্বাক্ষর", rightMid, lineY + 13f, labelPaint)
-        canvas.drawText("ওম শিব সমিতি", rightMid, lineY + 24f, subPaint)
+        canvas.drawText("শিব সংঘ", rightMid, lineY + 24f, subPaint)
     }
 
     private fun drawPageNumberFooter(canvas: Canvas, pageWidth: Float, pageHeight: Float, pageNum: Int) {
@@ -705,7 +705,7 @@ object PdfGenerator {
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            "ওম শিব সমিতি • ডিজিটাল হিসাব বিবরণী • পৃষ্ঠা ${toBnDigits(pageNum.toString())}",
+            "শিব সংঘ • ডিজিটাল হিসাব বিবরণী • পৃষ্ঠা ${toBnDigits(pageNum.toString())}",
             pageWidth / 2f,
             pageHeight - 14f,
             paint
@@ -725,7 +725,7 @@ object PdfGenerator {
 
         var y = drawHeader(
             canvas,
-            "Om Shiva Samity — Smart NID Member Card",
+            "Shiva Sangha — Smart NID Member Card",
             "CR80 Standard Print Size (85.6mm × 54mm) • ID: ${member.membershipNumber}"
         )
 
@@ -802,7 +802,7 @@ object PdfGenerator {
         }
 
         doc.finishPage(page)
-        savePdfFile(context, doc, "om_shiva_nid_card_${member.membershipNumber.ifBlank { member.id }}.pdf")
+        savePdfFile(context, doc, "shiva_sangha_nid_card_${member.membershipNumber.ifBlank { member.id }}.pdf")
     }
 
     private fun drawNidCardFront(
@@ -841,7 +841,7 @@ object PdfGenerator {
             color = Color.WHITE
             textSize = 6.8f
         }
-        canvas.drawText("ওম শিব সমিতি • OM SHIVA SAMITY", left + 10f, top + 14.5f, orgTitlePaint)
+        canvas.drawText("শিব সংঘ • SHIVA SANGHA", left + 10f, top + 14.5f, orgTitlePaint)
         canvas.drawText("সদস্য পরিচয়পত্র / MEMBER IDENTITY CARD", left + 10f, top + 25.5f, orgSubPaint)
 
         // Status badge on header right
@@ -922,7 +922,7 @@ object PdfGenerator {
 
         var ty = top + 46f
         canvas.drawText("Name / নাম:", infoX, ty + 6f, labelPaint)
-        ty = drawWrappedText(canvas, member.fullName.ifBlank { "Om Shiva Member" }, infoX, ty + 8f, infoMaxW, namePaint) + 2f
+        ty = drawWrappedText(canvas, member.fullName.ifBlank { "Shiva Sangha Member" }, infoX, ty + 8f, infoMaxW, namePaint) + 2f
 
         canvas.drawText("Membership ID No:", infoX, ty + 5f, labelPaint)
         canvas.drawText(member.membershipNumber.ifBlank { "OS-PENDING" }, infoX, ty + 14f, idNoPaint)
@@ -937,7 +937,7 @@ object PdfGenerator {
         // Footer strip
         canvas.drawRect(left, top + h - 14f, left + w, top + h, Paint().apply { color = Color.parseColor("#FFF4E3") })
         canvas.drawText(
-            "Digital Samity Identity • Authorized by Om Shiva Committee",
+            "Digital Samity Identity • Authorized by Shiva Sangha Committee",
             left + 10f,
             top + h - 4.5f,
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#92400E"); textSize = 6f }
@@ -1026,7 +1026,7 @@ object PdfGenerator {
         }
         var ty = top + 36f
         canvas.drawText("Present Address:", infoX, ty + 6f, labelPaint)
-        ty = drawWrappedText(canvas, member.presentAddress.ifBlank { "Om Shiva Samity Area" }, infoX, ty + 8f, infoW, valPaint) + 3f
+        ty = drawWrappedText(canvas, member.presentAddress.ifBlank { "Shiva Sangha Area" }, infoX, ty + 8f, infoW, valPaint) + 3f
 
         canvas.drawText("Occupation:", infoX, ty + 5f, labelPaint)
         ty = drawWrappedText(canvas, member.occupation.ifBlank { "-" }, infoX, ty + 7f, infoW, valPaint) + 3f
@@ -1037,7 +1037,7 @@ object PdfGenerator {
         // Bottom notice strip
         canvas.drawRect(left, top + h - 20f, left + w, top + h, Paint().apply { color = Color.parseColor("#FFF4E3") })
         canvas.drawText(
-            "This card is the property of Om Shiva Samity. Valid ID: ${member.membershipNumber.ifBlank { "-" }}",
+            "This card is the property of Shiva Sangha. Valid ID: ${member.membershipNumber.ifBlank { "-" }}",
             left + 10f,
             top + h - 7f,
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#78350F"); textSize = 6f }
@@ -1066,7 +1066,7 @@ object PdfGenerator {
         val pdfFile = exportMembershipCardPdf(context, member).getOrThrow()
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             ?: throw IllegalStateException("Printing service is not available on this device.")
-        val jobName = "Om Shiva ID Card - ${member.membershipNumber.ifBlank { member.fullName }}"
+        val jobName = "Shiva Sangha ID Card - ${member.membershipNumber.ifBlank { member.fullName }}"
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
                 oldAttributes: PrintAttributes?,

@@ -241,7 +241,16 @@ class FinanceAndEventsRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            recalculateVerifiedFinancials()
+            if (autoApprove) {
+                recalculateVerifiedFinancials()
+            } else {
+                coreRepo.notifySuperAdmin(
+                    actorUid = uid,
+                    title = "নতুন আয় খাত যাচাই বাকি",
+                    body = "${memberName.trim().ifBlank { "একজন সদস্য" }} ৳${amount.toInt()} ($category • ${paymentMethod.ifBlank { "CASH" }}) আয়ের এন্ট্রি জমা দিয়েছেন।",
+                    category = "IMPORTANT"
+                )
+            }
             coreRepo.logActivity(uid, "RECORD_INCOME", "income", docRef.id, "৳$amount ($category, $paymentMethod)")
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -540,6 +549,14 @@ class FinanceAndEventsRepository(
                     )
                 ).await()
                 recalculateVerifiedFinancials()
+            } else {
+                val donorDisplay = if (anonymous) "বেনামী দাতা" else donorName.trim().ifBlank { "একজন সদস্য" }
+                coreRepo.notifySuperAdmin(
+                    actorUid = uid,
+                    title = "নতুন অনুদান যাচাই বাকি",
+                    body = "$donorDisplay ৳${amount.toInt()} ($category • ${paymentMethod.ifBlank { "CASH" }}) অনুদান জমা দিয়েছেন।",
+                    category = "IMPORTANT"
+                )
             }
             coreRepo.logActivity(uid, "RECORD_DONATION", "donations", docRef.id, "৳$amount ($status)")
             Result.success(Unit)
@@ -652,15 +669,15 @@ class FinanceAndEventsRepository(
 
     suspend fun recalculateVerifiedFinancials() {
         try {
-            val incomes = db.collection("income").get().await()
+            val allIncomes = db.collection("income").get().await()
                 .toObjects(FinanceIncome::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                .filter { it.approvalStatus == "APPROVED" }
+            val incomes = allIncomes.filter { it.approvalStatus == "APPROVED" }
             val expenses = db.collection("expenses").get().await()
                 .toObjects(FinanceExpense::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 .filter { it.approvalStatus == "APPROVED" }
-            val donations = db.collection("donations").get().await()
+            val allDonations = db.collection("donations").get().await()
                 .toObjects(DonationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                .filter { it.status == "VERIFIED" }
+            val donations = allDonations.filter { it.status == "VERIFIED" }
             val chandas = runCatching {
                 db.collection("monthly_dues").get().await()
                     .toObjects(MonthlyChandaRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -677,7 +694,11 @@ class FinanceAndEventsRepository(
             val unpaidChandas = chandas.filter { it.isUnpaidDue() }
             val totalMonthlyDue = unpaidChandas.sumOf { it.totalPayable() }
             val totalFinesDue = unpaidChandas.sumOf { it.effectiveFine() }
-            val pendingPaymentsCount = chandas.count { it.isPendingVerification() }.toLong()
+            val pendingPaymentsCount = (
+                chandas.count { it.isPendingVerification() } +
+                    allIncomes.count { it.approvalStatus == "PENDING" } +
+                    allDonations.count { it.status == "PENDING" }
+                ).toLong()
             val totalAreaCollection = areaEntries.sumOf { it.amount }
             val availableFunds = (totalIncome + totalDonations + totalMonthlyChanda + totalAreaCollection) - totalExpenses
 

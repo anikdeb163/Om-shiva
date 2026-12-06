@@ -17,14 +17,39 @@ object QrCodeUtils {
         val safeId = memberId.trim()
         val safeNo = membershipNumber.trim()
         val safeToken = qrToken.trim()
-        return "OMSHIVA|MEMBER|$safeId|$safeNo|$safeToken"
+        return "SHIVASANGHA|MEMBER|$safeId|$safeNo|$safeToken"
     }
 
     fun parseMemberQrPayload(raw: String): ParsedMemberQr? {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return null
+
+        if (trimmed.startsWith("shivasangha://", ignoreCase = true)) {
+            val query = trimmed.substringAfter('?', "")
+            if (query.isNotBlank()) {
+                val params = mutableMapOf<String, String>()
+                query.split('&').forEach { pair ->
+                    val eqIdx = pair.indexOf('=')
+                    if (eqIdx > 0) {
+                        val k = runCatching { java.net.URLDecoder.decode(pair.substring(0, eqIdx), "UTF-8") }
+                            .getOrDefault(pair.substring(0, eqIdx)).trim()
+                        val v = runCatching { java.net.URLDecoder.decode(pair.substring(eqIdx + 1), "UTF-8") }
+                            .getOrDefault(pair.substring(eqIdx + 1)).trim()
+                        params[k] = v
+                    }
+                }
+                val memberId = params["id"].orEmpty()
+                val membershipNumber = params["no"].orEmpty()
+                val qrToken = params["t"].orEmpty()
+                if (memberId.isNotBlank() || membershipNumber.isNotBlank()) {
+                    return ParsedMemberQr(memberId, membershipNumber, qrToken)
+                }
+            }
+            return null
+        }
+
         val parts = trimmed.split("|")
-        if (parts.size >= 4 && parts[0] == "OMSHIVA" && parts[1] == "MEMBER") {
+        if (parts.size >= 4 && (parts[0] == "SHIVASANGHA" || parts[0] == "OMSHIVA") && parts[1] == "MEMBER") {
             val memberId = parts.getOrNull(2)?.trim().orEmpty()
             val membershipNumber = parts.getOrNull(3)?.trim().orEmpty()
             val qrToken = parts.getOrNull(4)?.trim().orEmpty()

@@ -216,187 +216,229 @@ fun RegistrationSubmissionScreen(
                     }
                 }
 
+                // Card 1: ব্যক্তিগত তথ্য ও ছবি
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = LotusGlassWhite),
                     border = BorderStroke(1.2.dp, SacredGold.copy(alpha = 0.6f))
                 ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (memberPhotoUri != null) {
-                            AsyncImage(
-                                model = memberPhotoUri,
-                                contentDescription = "Member Photo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(64.dp).clip(CircleShape)
-                            )
-                        } else if (!existingMember?.photoUrl.isNullOrBlank()) {
-                            OmAsyncOrEncodedImage(
-                                source = existingMember?.photoUrl.orEmpty(),
-                                contentDescription = "Member Photo",
-                                modifier = Modifier.size(64.dp).clip(CircleShape)
-                            )
-                        }
-                        OutlinedButton(onClick = {
-                            memberPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }) {
-                            Icon(Icons.Default.PhotoCamera, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("প্রোফাইল ছবি (ঐচ্ছিক)")
-                        }
-                    }
-
-                    OutlinedTextField(fullName, { fullName = it }, label = { Text("পূর্ণ নাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("reg_full_name"))
-                    OutlinedTextField(fatherName, { fatherName = it }, label = { Text("পিতার নাম") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(motherName, { motherName = it }, label = { Text("মাতার নাম") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(phone, { phone = it }, label = { Text("মোবাইল নম্বর *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("reg_phone"))
-                    OutlinedTextField(email, { email = it }, label = { Text("ইমেইল / Gmail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(dob, { dob = it }, label = { Text("জন্ম তারিখ (DD-MM-YYYY)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                    Text("রক্তের গ্রুপ", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-").forEach { bg ->
-                            FilterChip(selected = bloodGroup == bg, onClick = { bloodGroup = bg }, label = { Text(bg) })
-                        }
-                    }
-
-                    Text("লিঙ্গ", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Male" to "পুরুষ", "Female" to "মহিলা", "Other" to "অন্যান্য").forEach { (code, label) ->
-                            FilterChip(selected = gender == code, onClick = { gender = code }, label = { Text(label) })
-                        }
-                    }
-
-                    OutlinedTextField(presentAddress, { presentAddress = it }, label = { Text("বর্তমান ঠিকানা") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(permanentAddress, { permanentAddress = it }, label = { Text("স্থায়ী ঠিকানা") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(occupation, { occupation = it }, label = { Text("পেশা") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = emergencyContact,
-                        onValueChange = { emergencyContact = it },
-                        label = { Text("জরুরি যোগাযোগ নম্বর *") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("reg_emergency_contact")
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-                    Text("সদস্যের ধরণ *", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            "GENERAL" to "সাধারণ সদস্য",
-                            "LIFETIME" to "আজীবন সদস্য",
-                            "PATRON" to "উপদেষ্টা / পৃষ্ঠপোষক",
-                            "YOUTH" to "যুব সদস্য",
-                            "FOUNDER" to "প্রতিষ্ঠাতা সদস্য"
-                        ).forEach { (code, label) ->
-                            FilterChip(
-                                selected = memberCategory == code,
-                                onClick = { memberCategory = code },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("reg_category_${code.lowercase()}")
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-                    Text("${strings.documentTypeLabel} (ঐচ্ছিক)", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("NID" to "NID (জাতীয় পরিচয়পত্র)", "BIRTH_CERT" to "জন্ম নিবন্ধন", "PASSPORT" to "পাসপোর্ট").forEach { (code, label) ->
-                            FilterChip(selected = documentType == code, onClick = { documentType = code }, label = { Text(label) })
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = documentNumber,
-                        onValueChange = { documentNumber = it },
-                        label = { Text("${strings.documentNumberLabel} (ঐচ্ছিক)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("reg_doc_number")
-                    )
-
-                    OutlinedButton(
-                        onClick = {
-                            docPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("reg_doc_photo_btn")
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.UploadFile, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (docPhotoUri != null || !existingMember?.documentImageUrl.isNullOrBlank()) "ডকুমেন্ট ছবি পরিবর্তন করুন (সংযুক্ত আছে)" else "${strings.uploadDocumentPhoto} (ঐচ্ছিক)")
-                    }
-
-                    if (docPhotoUri != null) {
-                        AsyncImage(
-                            model = docPhotoUri,
-                            contentDescription = "Document Preview",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(14.dp))
+                        Text(
+                            "১. ব্যক্তিগত তথ্য ও প্রোফাইল ছবি",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RoyalBlueAccent,
+                            fontWeight = FontWeight.Bold
                         )
-                    } else if (!existingMember?.documentImageUrl.isNullOrBlank()) {
-                        OmAsyncOrEncodedImage(
-                            source = existingMember?.documentImageUrl.orEmpty(),
-                            contentDescription = "Document Preview",
-                            modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(14.dp))
-                        )
-                    }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (memberPhotoUri != null) {
+                                AsyncImage(
+                                    model = memberPhotoUri,
+                                    contentDescription = "Member Photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(64.dp).clip(CircleShape)
+                                )
+                            } else if (!existingMember?.photoUrl.isNullOrBlank()) {
+                                OmAsyncOrEncodedImage(
+                                    source = existingMember?.photoUrl.orEmpty(),
+                                    contentDescription = "Member Photo",
+                                    modifier = Modifier.size(64.dp).clip(CircleShape)
+                                )
+                            }
+                            OutlinedButton(onClick = {
+                                memberPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }) {
+                                Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("প্রোফাইল ছবি (ঐচ্ছিক)")
+                            }
+                        }
 
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            localError = null
-                            if (fullName.trim().length < 2) {
-                                localError = "সঠিক সম্পূর্ণ নাম লিখুন।"
-                                return@Button
+                        OutlinedTextField(fullName, { fullName = it }, label = { Text("পূর্ণ নাম *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("reg_full_name"))
+                        OutlinedTextField(fatherName, { fatherName = it }, label = { Text("পিতার নাম") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(motherName, { motherName = it }, label = { Text("মাতার নাম") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(phone, { phone = it }, label = { Text("মোবাইল নম্বর *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("reg_phone"))
+                        OutlinedTextField(email, { email = it }, label = { Text("ইমেইল / Gmail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(dob, { dob = it }, label = { Text("জন্ম তারিখ (DD-MM-YYYY)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        Text("রক্তের গ্রুপ", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-").forEach { bg ->
+                                FilterChip(selected = bloodGroup == bg, onClick = { bloodGroup = bg }, label = { Text(bg) })
                             }
-                            if (phone.trim().length < 7) {
-                                localError = "সঠিক মোবাইল নম্বর দিন।"
-                                return@Button
+                        }
+
+                        Text("লিঙ্গ", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Male" to "পুরুষ", "Female" to "মহিলা", "Other" to "অন্যান্য").forEach { (code, label) ->
+                                FilterChip(selected = gender == code, onClick = { gender = code }, label = { Text(label) })
                             }
-                            if (emergencyContact.trim().length < 7) {
-                                localError = "সঠিক জরুরি যোগাযোগ নম্বর দেওয়া বাধ্যতামূলক।"
-                                return@Button
-                            }
-                            if (memberCategory.isBlank()) {
-                                localError = "সদস্যের ধরণ নির্বাচন করা বাধ্যতামূলক।"
-                                return@Button
-                            }
-                            val memberPayload = (existingMember ?: MemberProfile(userId = userAccount.userId)).copy(
-                                userId = userAccount.userId,
-                                fullName = fullName.trim(),
-                                fatherName = fatherName.trim(),
-                                motherName = motherName.trim(),
-                                dateOfBirth = dob.trim(),
-                                gender = gender,
-                                bloodGroup = bloodGroup,
-                                phone = phone.trim(),
-                                email = email.trim(),
-                                presentAddress = presentAddress.trim(),
-                                permanentAddress = permanentAddress.trim(),
-                                occupation = occupation.trim(),
-                                emergencyContact = emergencyContact.trim(),
-                                documentType = documentType,
-                                documentNumber = documentNumber.trim(),
-                                category = memberCategory
-                            )
-                            onSubmit(memberPayload, memberPhotoUri, docPhotoUri, isResubmission)
-                        },
-                        enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("reg_submit_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Badge, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(strings.submitRegistrationBtn, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
+
+                // Card 2: ঠিকানা ও সদস্যের ধরণ
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = LotusGlassWhite),
+                    border = BorderStroke(1.2.dp, SacredGold.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "২. ঠিকানা ও সদস্যের ধরণ",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RoyalBlueAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(presentAddress, { presentAddress = it }, label = { Text("বর্তমান ঠিকানা") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(permanentAddress, { permanentAddress = it }, label = { Text("স্থায়ী ঠিকানা") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(occupation, { occupation = it }, label = { Text("পেশা") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            value = emergencyContact,
+                            onValueChange = { emergencyContact = it },
+                            label = { Text("জরুরি যোগাযোগ নম্বর *") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("reg_emergency_contact")
+                        )
+
+                        Spacer(Modifier.height(4.dp))
+                        Text("সদস্যের ধরণ *", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "GENERAL" to "সাধারণ সদস্য",
+                                "LIFETIME" to "আজীবন সদস্য",
+                                "PATRON" to "উপদেষ্টা / পৃষ্ঠপোষক",
+                                "YOUTH" to "যুব সদস্য",
+                                "FOUNDER" to "প্রতিষ্ঠাতা সদস্য"
+                            ).forEach { (code, label) ->
+                                FilterChip(
+                                    selected = memberCategory == code,
+                                    onClick = { memberCategory = code },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("reg_category_${code.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Card 3: পরিচয়পত্র (NID) ও জমা
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = LotusGlassWhite),
+                    border = BorderStroke(1.2.dp, SacredGold.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "৩. পরিচয়পত্র (NID) ও নিবন্ধন জমা",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RoyalBlueAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("${strings.documentTypeLabel} (ঐচ্ছিক)", style = MaterialTheme.typography.titleSmall, color = RoyalBlueAccent, fontWeight = FontWeight.Bold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("NID" to "NID (জাতীয় পরিচয়পত্র)", "BIRTH_CERT" to "জন্ম নিবন্ধন", "PASSPORT" to "পাসপোর্ট").forEach { (code, label) ->
+                                FilterChip(selected = documentType == code, onClick = { documentType = code }, label = { Text(label) })
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = documentNumber,
+                            onValueChange = { documentNumber = it },
+                            label = { Text("${strings.documentNumberLabel} (ঐচ্ছিক)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("reg_doc_number")
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                docPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("reg_doc_photo_btn")
+                        ) {
+                            Icon(Icons.Default.UploadFile, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (docPhotoUri != null || !existingMember?.documentImageUrl.isNullOrBlank()) "ডকুমেন্ট ছবি পরিবর্তন করুন (সংযুক্ত আছে)" else "${strings.uploadDocumentPhoto} (ঐচ্ছিক)")
+                        }
+
+                        if (docPhotoUri != null) {
+                            AsyncImage(
+                                model = docPhotoUri,
+                                contentDescription = "Document Preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(14.dp))
+                            )
+                        } else if (!existingMember?.documentImageUrl.isNullOrBlank()) {
+                            OmAsyncOrEncodedImage(
+                                source = existingMember?.documentImageUrl.orEmpty(),
+                                contentDescription = "Document Preview",
+                                modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(14.dp))
+                            )
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                localError = null
+                                if (fullName.trim().length < 2) {
+                                    localError = "সঠিক সম্পূর্ণ নাম লিখুন।"
+                                    return@Button
+                                }
+                                if (phone.trim().length < 7) {
+                                    localError = "সঠিক মোবাইল নম্বর দিন।"
+                                    return@Button
+                                }
+                                if (emergencyContact.trim().length < 7) {
+                                    localError = "সঠিক জরুরি যোগাযোগ নম্বর দেওয়া বাধ্যতামূলক।"
+                                    return@Button
+                                }
+                                if (memberCategory.isBlank()) {
+                                    localError = "সদস্যের ধরণ নির্বাচন করা বাধ্যতামূলক।"
+                                    return@Button
+                                }
+                                val memberPayload = (existingMember ?: MemberProfile(userId = userAccount.userId)).copy(
+                                    userId = userAccount.userId,
+                                    fullName = fullName.trim(),
+                                    fatherName = fatherName.trim(),
+                                    motherName = motherName.trim(),
+                                    dateOfBirth = dob.trim(),
+                                    gender = gender,
+                                    bloodGroup = bloodGroup,
+                                    phone = phone.trim(),
+                                    email = email.trim(),
+                                    presentAddress = presentAddress.trim(),
+                                    permanentAddress = permanentAddress.trim(),
+                                    occupation = occupation.trim(),
+                                    emergencyContact = emergencyContact.trim(),
+                                    documentType = documentType,
+                                    documentNumber = documentNumber.trim(),
+                                    category = memberCategory
+                                )
+                                onSubmit(memberPayload, memberPhotoUri, docPhotoUri, isResubmission)
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("reg_submit_btn"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Badge, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(strings.submitRegistrationBtn, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
         }
         }
     }

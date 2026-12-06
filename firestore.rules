@@ -826,7 +826,15 @@ service cloud.firestore {
         isValidTimestamp(incoming().createdAt) && (
         isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') || hasPermission('MANAGE_NOTICES') ||
         hasPermission('MANAGE_MEMBERS') || hasPermission('APPROVE_MEMBERS') ||
-        hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS')
+        hasPermission('MANAGE_FINANCE') || hasPermission('APPROVE_TRANSACTIONS') || hasPermission('MANAGE_DONATIONS') ||
+        (
+          incoming().targetType == 'USER' &&
+          incoming().targetUid == superAdminUid() &&
+          incoming().targetRole == '' &&
+          incoming().sentByUid == request.auth.uid &&
+          incoming().readByUids.size() == 0 &&
+          incoming().category in ['GENERAL', 'IMPORTANT', 'EMERGENCY', 'FESTIVAL', 'MEETING']
+        )
       );
       allow update: if isValidId(notificationId) && isSignedIn() && (
         isSuperAdmin() || hasPermission('MANAGE_NOTIFICATIONS') ||
@@ -905,7 +913,7 @@ service cloud.firestore {
       );
 
       allow delete: if isValidId(donorId) && (
-        isSuperAdmin() || hasPermission('MANAGE_MEMBERS') ||
+        isSuperAdmin() || hasPermission('MANAGE_MEMBERS') || hasPermission('MANAGE_WELFARE') ||
         (isApprovedUser() && existing().donorUid == request.auth.uid)
       );
     }

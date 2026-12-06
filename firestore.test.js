@@ -1240,3 +1240,142 @@ test("Super Admin and Finance Admin can create, edit, and delete funds while ord
   await assertSucceeds(superAdminDb.collection("funds").doc("puja_fund").delete());
 });
 
+test("Ordinary and pending users can alert Super Admin via USER notification but cannot broadcast or spoof", async () => {
+  const now = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Pending Alice",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "PENDING",
+      registrationCompleted: false,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const superAdminDb = testEnv.authenticatedContext(SUPER_ADMIN_UID).firestore();
+
+  // Pending user CAN send a Super Admin-targeted USER notification (e.g. registration submitted)
+  await assertSucceeds(
+    aliceDb.collection("notifications").doc("notif_reg_alice").set({
+      title: "নতুন সদস্য নিবন্ধন জমা হয়েছে",
+      body: "Pending Alice সদস্য ফর্ম পূরণ করে অনুমোদনের জন্য জমা দিয়েছেন।",
+      category: "IMPORTANT",
+      targetType: "USER",
+      targetUid: SUPER_ADMIN_UID,
+      targetRole: "",
+      readByUids: [],
+      sentByUid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+
+  // Super Admin can read it
+  await assertSucceeds(superAdminDb.collection("notifications").doc("notif_reg_alice").get());
+
+  // Ordinary user CANNOT broadcast to ALL
+  await assertFails(
+    aliceDb.collection("notifications").doc("notif_all_spam").set({
+      title: "Unauthorized Broadcast",
+      body: "Spam message to everyone",
+      category: "GENERAL",
+      targetType: "ALL",
+      targetUid: "",
+      targetRole: "",
+      readByUids: [],
+      sentByUid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+
+  // Ordinary user CANNOT send to another user or spoof sentByUid
+  await assertFails(
+    aliceDb.collection("notifications").doc("notif_to_bob").set({
+      title: "Private Spam",
+      body: "Message to Bob",
+      category: "GENERAL",
+      targetType: "USER",
+      targetUid: BOB_UID,
+      targetRole: "",
+      readByUids: [],
+      sentByUid: ALICE_UID,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("notifications").doc("notif_spoofed").set({
+      title: "Spoofed Sender",
+      body: "Pretending to be Bob",
+      category: "IMPORTANT",
+      targetType: "USER",
+      targetUid: SUPER_ADMIN_UID,
+      targetRole: "",
+      readByUids: [],
+      sentByUid: BOB_UID,
+      createdAt: now,
+    })
+  );
+});
+
+test("Welfare admin can edit and delete blood donors while ordinary member can only delete own entry", async () => {
+  const now = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Devi",
+      role: "GENERAL_MEMBER",
+      accountStatus: "ACTIVE",
+      approvalStatus: "APPROVED",
+      registrationCompleted: true,
+      preferredLanguage: "bn",
+      notificationsEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("administrators").doc(SECRETARY_UID).set({
+      userId: SECRETARY_UID,
+      displayName: "Welfare Coordinator",
+      role: "SERVICE_COORDINATOR",
+      permissions: ["MANAGE_WELFARE"],
+      active: true,
+      assignedByUid: SUPER_ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("blood_donors").doc("donor_bob").set({
+      donorUid: BOB_UID,
+      donorName: "Bob Das",
+      bloodGroup: "O+",
+      phone: "+8801700000002",
+      location: "Hilchia",
+      available: true,
+      lastDonationDate: "2026-01-10",
+      emergencyContact: "",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const welfareDb = testEnv.authenticatedContext(SECRETARY_UID).firestore();
+
+  // Ordinary approved member CANNOT delete Bob's donor entry
+  await assertFails(aliceDb.collection("blood_donors").doc("donor_bob").delete());
+
+  // Welfare admin CAN update and delete Bob's donor entry
+  await assertSucceeds(
+    welfareDb.collection("blood_donors").doc("donor_bob").update({
+      available: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(welfareDb.collection("blood_donors").doc("donor_bob").delete());
+});
+

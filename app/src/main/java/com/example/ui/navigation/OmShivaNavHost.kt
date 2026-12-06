@@ -1,12 +1,17 @@
 package com.example.ui.navigation
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Apps
@@ -62,10 +68,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.R
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,6 +95,7 @@ import com.example.localization.AppLang
 import com.example.localization.LocalAppStrings
 import com.example.localization.stringsFor
 import com.example.model.OrgPermission
+import com.example.service.BackgroundNotificationWorker
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.CredentialAuthHelper
 import com.example.ui.auth.PendingApprovalScreen
@@ -188,7 +197,10 @@ private fun provideConfiguredFirestore(context: Context): FirebaseFirestore {
 }
 
 @Composable
-fun OmShivaAppRoot() {
+fun OmShivaAppRoot(
+    pendingDeepLinkUri: Uri? = null,
+    onDeepLinkConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
     val prefs = remember(app) { PreferencesManager(app) }
@@ -232,7 +244,12 @@ fun OmShivaAppRoot() {
                         }
                     }
                 )
-                OmShivaGatedEntry(vm = vm, isOffline = isOffline)
+                OmShivaGatedEntry(
+                    vm = vm,
+                    isOffline = isOffline,
+                    pendingDeepLinkUri = pendingDeepLinkUri,
+                    onDeepLinkConsumed = onDeepLinkConsumed
+                )
             }
         }
     }
@@ -241,7 +258,9 @@ fun OmShivaAppRoot() {
 @Composable
 private fun OmShivaGatedEntry(
     vm: OmShivaViewModel,
-    isOffline: Boolean
+    isOffline: Boolean,
+    pendingDeepLinkUri: Uri? = null,
+    onDeepLinkConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -263,7 +282,12 @@ private fun OmShivaGatedEntry(
 
     when {
         access.isSuperAdmin || access.isApprovedMemberAccess -> {
-            OmShivaAuthenticatedShell(vm = vm, isOffline = isOffline)
+            OmShivaAuthenticatedShell(
+                vm = vm,
+                isOffline = isOffline,
+                pendingDeepLinkUri = pendingDeepLinkUri,
+                onDeepLinkConsumed = onDeepLinkConsumed
+            )
         }
         userAccount == null -> {
             androidx.compose.foundation.layout.Box(
@@ -357,8 +381,11 @@ private fun rememberIsOffline(context: Context): Boolean {
 @Composable
 private fun OmShivaAuthenticatedShell(
     vm: OmShivaViewModel,
-    isOffline: Boolean
+    isOffline: Boolean,
+    pendingDeepLinkUri: Uri? = null,
+    onDeepLinkConsumed: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -366,10 +393,35 @@ private fun OmShivaAuthenticatedShell(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val access by vm.accessContext.collectAsState()
+    val notifEnabled by vm.notificationsEnabled.collectAsState()
     val actionMessage by vm.actionMessage.collectAsState()
     val appVersions by vm.appVersions.collectAsState()
     val ghRelease by vm.githubRelease.collectAsState()
     var dismissedVersionCode by remember { mutableStateOf(0L) }
+    var pendingQrPayload by remember { mutableStateOf<String?>(null) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(notifEnabled, access.isSuperAdmin) {
+        if (notifEnabled) {
+            BackgroundNotificationWorker.schedulePeriodic(context)
+        }
+        vm.syncFcmTopics(notifEnabled, access.isSuperAdmin)
+    }
 
     val canManageVersions = access.isSuperAdmin || access.has(OrgPermission.MANAGE_VERSIONS)
     val effectiveUpdate = remember(appVersions, ghRelease, vm.currentVersionCode, vm.currentVersionName) {
@@ -416,6 +468,13 @@ private fun OmShivaAuthenticatedShell(
                 launchSingleTop = true
             }
         }
+    }
+
+    LaunchedEffect(pendingDeepLinkUri) {
+        val uri = pendingDeepLinkUri ?: return@LaunchedEffect
+        pendingQrPayload = uri.toString()
+        onDeepLinkConsumed()
+        navigateTo(Routes.DIGITAL_CARD)
     }
 
     BoxWithConstraints(
@@ -549,7 +608,12 @@ private fun OmShivaAuthenticatedShell(
                             MoreServicesHubScreen(vm = vm, onNavigate = navigateTo)
                         }
                         composable(Routes.DIGITAL_CARD) {
-                            DigitalCardScreen(vm = vm, onBack = { navController.popBackStack() })
+                            DigitalCardScreen(
+                                vm = vm,
+                                initialLookupPayload = pendingQrPayload,
+                                onInitialLookupConsumed = { pendingQrPayload = null },
+                                onBack = { navController.popBackStack() }
+                            )
                         }
                         composable(Routes.COMMITTEES) {
                             CommitteesScreen(vm = vm, onBack = { navController.popBackStack() })
@@ -582,7 +646,14 @@ private fun OmShivaAuthenticatedShell(
                             ProfileScreen(vm = vm, onNavigate = navigateTo, onBack = { navController.popBackStack() })
                         }
                         composable(Routes.ADMIN_PANEL) {
-                            AdminControlPanelScreen(vm = vm, onBack = { navController.popBackStack() })
+                            AdminControlPanelScreen(vm = vm, initialTab = 0, onBack = { navController.popBackStack() })
+                        }
+                        composable(
+                            route = "${Routes.ADMIN_PANEL}/{tab}",
+                            arguments = listOf(navArgument("tab") { type = NavType.IntType })
+                        ) { backStack ->
+                            val tab = backStack.arguments?.getInt("tab") ?: 0
+                            AdminControlPanelScreen(vm = vm, initialTab = tab, onBack = { navController.popBackStack() })
                         }
                         composable(Routes.APP_UPDATES) {
                             AppUpdatesScreen(vm = vm, onBack = { navController.popBackStack() })

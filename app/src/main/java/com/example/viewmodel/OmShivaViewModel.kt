@@ -56,6 +56,7 @@ import com.example.model.WelfareApplication
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -517,6 +518,7 @@ class OmShivaViewModel(
         viewModelScope.launch {
             prefs.setNotificationsEnabled(enabled)
             coreRepo.updateOwnPreferences(language.value.code, enabled)
+            syncFcmTopics(enabled, accessContext.value.isSuperAdmin)
         }
     }
 
@@ -664,7 +666,7 @@ class OmShivaViewModel(
         val ctx = accessContext.value
         val base = currentMember ?: MemberProfile(
             userId = currentUserId,
-            fullName = ctx.userAccount?.displayName?.ifBlank { "Om Shiva Member" } ?: "Om Shiva Member",
+            fullName = ctx.userAccount?.displayName?.ifBlank { "Shiva Sangha Member" } ?: "Shiva Sangha Member",
             email = ctx.userAccount?.email.orEmpty(),
             phone = ctx.userAccount?.phone.orEmpty(),
             status = if (ctx.isApprovedMemberAccess) "ACTIVE" else "INACTIVE",
@@ -916,11 +918,24 @@ class OmShivaViewModel(
         }
     }
 
-    fun generateMonthlyChandaForMonth(monthKey: String, monthLabel: String, amount: Double, dueDay: Int = 10) {
+    fun generateMonthlyChandaForMonth(
+        monthKey: String,
+        monthLabel: String,
+        amount: Double,
+        dueDay: Int = 10,
+        selectedMemberIds: Set<String>? = null
+    ) {
         val members = (membersState.value as? UiState.Success)?.data ?: emptyList()
         viewModelScope.launch {
             _isBusy.value = true
-            val res = monthlyChandaRepo.generateMonthlyChandaBatch(monthKey, monthLabel, amount, dueDay, members)
+            val res = monthlyChandaRepo.generateMonthlyChandaBatch(
+                monthKey = monthKey,
+                monthLabel = monthLabel,
+                defaultAmount = amount,
+                dueDay = dueDay,
+                members = members,
+                selectedMemberIds = selectedMemberIds
+            )
             _isBusy.value = false
             _actionMessage.value = res.fold(
                 onSuccess = { count ->
@@ -1144,7 +1159,34 @@ class OmShivaViewModel(
     }
 
     fun saveBloodDonor(donor: BloodDonor) {
-        runAction("Blood donor saved") { communityRepo.saveBloodDonor(donor) }
+        runAction("রক্তদাতার তথ্য সংরক্ষিত হয়েছে") { communityRepo.saveBloodDonor(donor) }
+    }
+
+    fun deleteBloodDonor(donorId: String) {
+        runAction("রক্তদাতার তথ্য মুছে ফেলা হয়েছে") { communityRepo.deleteBloodDonor(donorId) }
+    }
+
+    fun syncFcmTopics(enabled: Boolean, isSuperAdmin: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                val messaging = Firebase.messaging
+                if (enabled) {
+                    messaging.subscribeToTopic("all_members").await()
+                    messaging.subscribeToTopic("app_updates").await()
+                    if (isSuperAdmin) {
+                        messaging.subscribeToTopic("super_admin").await()
+                    } else {
+                        messaging.unsubscribeFromTopic("super_admin").await()
+                    }
+                } else {
+                    messaging.unsubscribeFromTopic("all_members").await()
+                    messaging.unsubscribeFromTopic("app_updates").await()
+                    messaging.unsubscribeFromTopic("super_admin").await()
+                }
+            }.onFailure { err ->
+                Log.w("OmShivaVM", "FCM topic sync skipped: ${err.localizedMessage}")
+            }
+        }
     }
 
     fun createPoll(question: String, options: List<String>, deadlineMillis: Long) {

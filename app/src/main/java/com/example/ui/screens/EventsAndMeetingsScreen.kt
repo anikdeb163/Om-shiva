@@ -272,7 +272,7 @@ fun EventsAndMeetingsScreen(
                                 eventDateMillis = System.currentTimeMillis() + days * 86400000L,
                                 location = location,
                                 description = desc,
-                                organizer = organizer.ifBlank { "Om Shiva Committee" },
+                                organizer = organizer.ifBlank { "Shiva Sangha Committee" },
                                 budget = budget.toDoubleOrNull() ?: 0.0,
                                 announcement = announcement
                             ),

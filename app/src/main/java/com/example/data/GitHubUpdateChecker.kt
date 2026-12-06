@@ -144,7 +144,8 @@ object GitHubUpdateChecker {
             val matched = apkAssets.firstOrNull { it.name.contains(abi, ignoreCase = true) }
             if (matched != null) return matched
         }
-        return apkAssets.firstOrNull { it.name.equals("OmShiva.apk", ignoreCase = true) }
+        return apkAssets.firstOrNull { it.name.equals("ShivaSangha.apk", ignoreCase = true) }
+            ?: apkAssets.firstOrNull { it.name.equals("OmShiva.apk", ignoreCase = true) }
             ?: apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }
             ?: apkAssets.first()
     }
@@ -188,7 +189,7 @@ object GitHubUpdateChecker {
                 minSupportedVersionCode = 1L,
                 mandatory = false,
                 releaseDate = ghRelease.publishedAt.take(10).ifBlank { "GitHub Release" },
-                description = ghRelease.releaseName.ifBlank { "New Om Shiva GitHub Release" },
+                description = ghRelease.releaseName.ifBlank { "New Shiva Sangha GitHub Release" },
                 changelog = ghRelease.releaseNotes.ifBlank { "Bug fixes and improvements" },
                 apkDownloadUrl = preferredApk,
                 fromGitHubFallback = true,
@@ -310,7 +311,7 @@ object GitHubUpdateChecker {
         }
         return GitHubReleaseInfo(
             tagName = tag,
-            releaseName = json.optString("name", "").ifBlank { "Om Shiva $tag" },
+            releaseName = json.optString("name", "").ifBlank { "Shiva Sangha $tag" },
             releaseNotes = json.optString("body", ""),
             publishedAt = json.optString("published_at", ""),
             apkDownloadUrl = apkUrl,
@@ -370,7 +371,7 @@ object GitHubUpdateChecker {
 
         return GitHubReleaseInfo(
             tagName = tag,
-            releaseName = atomInfo?.releaseName?.ifBlank { "Om Shiva $tag" } ?: "Om Shiva $tag",
+            releaseName = atomInfo?.releaseName?.ifBlank { "Shiva Sangha $tag" } ?: "Shiva Sangha $tag",
             releaseNotes = atomInfo?.releaseNotes.orEmpty(),
             publishedAt = atomInfo?.publishedAt.orEmpty(),
             apkDownloadUrl = apkUrl,

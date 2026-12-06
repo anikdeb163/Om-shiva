@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,6 +32,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
@@ -52,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -115,6 +122,9 @@ fun HomeDashboardScreen(
     val ghRelease by vm.githubRelease.collectAsState()
     val membersState by vm.membersState.collectAsState()
     val publicDirectoryState by vm.publicDirectoryMembers.collectAsState()
+    val allUsers by vm.allUsers.collectAsState()
+    val incomeList by vm.incomeList.collectAsState()
+    val donations by vm.donations.collectAsState()
     val specialDays by vm.specialDays.collectAsState()
     val lang by vm.language.collectAsState()
 
@@ -218,7 +228,7 @@ fun HomeDashboardScreen(
                                 ) {
                                     Image(
                                         painter = painterResource(id = R.drawable.om_shiva_logo),
-                                        contentDescription = "Om Shiva Emblem",
+                                        contentDescription = "Shiva Sangha Emblem",
                                         modifier = Modifier
                                             .size(60.dp)
                                             .clip(CircleShape)
@@ -406,29 +416,67 @@ fun HomeDashboardScreen(
                 val displayActiveMembers = maxOf(stats?.activeMembers ?: 0L, activeDirCount)
                 val displayApprovedMembers = maxOf(stats?.approvedMembers ?: 0L, approvedDirCount)
 
+                val pendingRegCount = if (access.isAnyAdmin && allUsers.isNotEmpty()) {
+                    allUsers.count { it.registrationCompleted && it.approvalStatus == "PENDING" }.toLong()
+                } else {
+                    stats?.pendingMembers ?: 0L
+                }
+                val rejectedRegCount = if (access.isAnyAdmin && allUsers.isNotEmpty()) {
+                    allUsers.count { it.approvalStatus == "REJECTED" }.toLong()
+                } else {
+                    stats?.rejectedMembers ?: 0L
+                }
+                val livePendingPayments = if (access.isAnyAdmin) {
+                    (chandaList.count { it.isPendingVerification() } +
+                        incomeList.count { it.approvalStatus == "PENDING" } +
+                        donations.count { it.status == "PENDING" }).toLong()
+                } else {
+                    stats?.pendingPaymentsCount ?: 0L
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(strings.samityOverviewTitle, style = MaterialTheme.typography.titleMedium, color = RoyalBlueAccent)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile(strings.totalMembers, displayTotalMembers.toString(), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
                         StatTile(strings.activeMembers, displayActiveMembers.toString(), SaffronPrimary, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatTile("অনুমোদিত / অপেক্ষমাণ", "$displayApprovedMembers / ${stats?.pendingMembers ?: 0}", RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
-                        StatTile("যাচাই বাকি / বাতিল সদস্য", "${stats?.pendingPaymentsCount ?: 0} পেমেন্ট • ${stats?.rejectedMembers ?: 0} জন", WarningAmber, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
+                    if (access.isAnyAdmin) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatTile("অনুমোদিত সদস্য", "$displayApprovedMembers জন", RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
+                            StatTile(
+                                "সদস্য ফর্ম (অপেক্ষমাণ / বাতিল)",
+                                "$pendingRegCount অপেক্ষমাণ • $rejectedRegCount বাতিল",
+                                WarningAmber,
+                                Modifier.weight(1f).testTag("home_pending_forms_tile"),
+                                onClick = { onNavigate("${Routes.ADMIN_PANEL}/1") }
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatTile(
+                                "যাচাই বাকি পেমেন্ট ও আয়",
+                                "$livePendingPayments টি অপেক্ষমাণ",
+                                SaffronPrimary,
+                                Modifier.weight(1f).testTag("home_pending_payments_tile"),
+                                onClick = { onNavigate(Routes.MONTHLY_CHANDA) }
+                            )
+                            StatTile(strings.totalFunds, formatCurrency(stats?.availableFunds ?: 0.0), SacredGold, Modifier.weight(1f))
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StatTile("অনুমোদিত সদস্য", "$displayApprovedMembers জন", RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.MEMBERS) })
+                            StatTile(strings.totalFunds, formatCurrency(stats?.availableFunds ?: 0.0), SacredGold, Modifier.weight(1f))
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatTile(strings.totalFunds, formatCurrency(stats?.availableFunds ?: 0.0), SacredGold, Modifier.weight(1f))
                         StatTile(strings.totalMonthlyChanda, formatCurrency(monthlyCollected), SuccessGreen, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile(strings.totalMonthlyDue, formatCurrency(monthlyDue), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile("মোট বকেয়া জরিমানা", formatCurrency(stats?.totalFinesDue ?: 0.0), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.MONTHLY_CHANDA) })
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatTile(strings.totalAreaCollection, formatCurrency(areaTotal), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.AREA_COLLECTION) })
-                        StatTile(strings.totalDonations, formatCurrency(stats?.totalDonations ?: 0.0), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.DONATIONS) })
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile(strings.totalDonations, formatCurrency(stats?.totalDonations ?: 0.0), RoyalBlueAccent, Modifier.weight(1f), onClick = { onNavigate(Routes.DONATIONS) })
                         StatTile(strings.totalExpenses, formatCurrency(totalExpense), ErrorCrimson, Modifier.weight(1f), onClick = { onNavigate(Routes.FINANCE) })
                     }
 
@@ -576,16 +624,54 @@ fun HomeDashboardScreen(
                     else -> "ধর্মীয় উৎসব, বিশেষ দিন ও সদস্যদের জন্মদিন ক্যালেন্ডার দেখুন"
                 }
 
-                OmCard(onClick = { onNavigate(Routes.BIRTHDAYS) }) {
+                val isCelebrationToday = todayBirthdayNames.isNotEmpty() || todaySpecialDays.isNotEmpty()
+                val pulseTransition = rememberInfiniteTransition(label = "today_wish_pulse")
+                val iconScale by pulseTransition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = if (isCelebrationToday) 1.18f else 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(900),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "today_wish_icon_scale"
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isCelebrationToday) Color(0xFFFFF5E4) else Color.White,
+                    border = BorderStroke(
+                        width = if (isCelebrationToday) 1.5.dp else 1.dp,
+                        color = if (isCelebrationToday) SaffronPrimary else Color(0xFFEBDCCB)
+                    ),
+                    onClick = { onNavigate(Routes.BIRTHDAYS) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Cake, contentDescription = null, tint = SaffronPrimary)
+                        Surface(
+                            color = if (isCelebrationToday) SaffronPrimary.copy(alpha = 0.14f) else Color(0xFFFFF4E5),
+                            shape = CircleShape,
+                            modifier = Modifier.size(44.dp).scale(iconScale)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (isCelebrationToday) Icons.Default.Celebration else Icons.Default.Cake,
+                                    contentDescription = null,
+                                    tint = SaffronPrimary
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.birthdayReminders, style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(strings.birthdayReminders, style = MaterialTheme.typography.titleMedium)
+                                if (isCelebrationToday) {
+                                    StatusPill("আজ বিশেষ দিন!", "GOLD")
+                                }
+                            }
                             Text(
                                 text = previewSubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (todayBirthdayNames.isNotEmpty() || todaySpecialDays.isNotEmpty()) SaffronPrimary else TextSecondary
+                                color = if (isCelebrationToday) SaffronPrimary else TextSecondary
                             )
                         }
                     }

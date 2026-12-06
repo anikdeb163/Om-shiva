@@ -125,6 +125,7 @@ fun MonthlyChandaScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showPaymentDialog by remember { mutableStateOf(false) }
     var showGenerateDialog by remember { mutableStateOf(false) }
+    var showIndividualPicker by remember { mutableStateOf(false) }
     var editingChanda by remember { mutableStateOf<MonthlyChandaRecord?>(null) }
     var selectedMemberLedger by remember { mutableStateOf<MemberProfile?>(null) }
     var deletingRecord by remember { mutableStateOf<MonthlyChandaRecord?>(null) }
@@ -385,6 +386,14 @@ fun MonthlyChandaScreen(
                                         Text("বকেয়া জরিমানা আপডেট")
                                     }
                                 }
+                                OutlinedButton(
+                                    onClick = { showIndividualPicker = true },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("add_individual_chanda_btn")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, tint = RoyalBlueAccent)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("+ ব্যক্তিগত চাঁদা (নির্দিষ্ট সদস্য)")
+                                }
                                 if (chandaList.isNotEmpty()) {
                                     OutlinedButton(
                                         onClick = {
@@ -543,10 +552,31 @@ fun MonthlyChandaScreen(
         GenerateMonthlyChandaDialog(
             defaultRate = defaultRate,
             defaultDueDay = defaultDueDay,
+            members = allMembers,
+            existingRecords = chandaList,
             onDismiss = { showGenerateDialog = false },
-            onGenerate = { key, label, amt, dueDay ->
-                vm.generateMonthlyChandaForMonth(key, label, amt, dueDay)
+            onGenerate = { key, label, amt, dueDay, selectedIds ->
+                vm.generateMonthlyChandaForMonth(key, label, amt, dueDay, selectedIds)
                 showGenerateDialog = false
+            }
+        )
+    }
+
+    if (showIndividualPicker) {
+        IndividualMemberPickerDialog(
+            members = allMembers,
+            onDismiss = { showIndividualPicker = false },
+            onSelectMember = { member ->
+                showIndividualPicker = false
+                editingChanda = MonthlyChandaRecord(
+                    memberId = member.id,
+                    memberUid = member.userId,
+                    memberNumber = member.membershipNumber,
+                    memberName = member.fullName,
+                    memberPhone = member.phone,
+                    amount = defaultRate,
+                    status = "APPROVED"
+                )
             }
         )
     }

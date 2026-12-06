@@ -47,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun DigitalCardScreen(
     vm: OmShivaViewModel,
+    initialLookupPayload: String? = null,
+    onInitialLookupConsumed: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -151,6 +154,18 @@ fun DigitalCardScreen(
                 verifiedResult = null
                 scanStatusMessage = err.localizedMessage ?: "QR যাচাই ব্যর্থ হয়েছে।"
             }
+        }
+    }
+
+    LaunchedEffect(initialLookupPayload) {
+        val raw = initialLookupPayload ?: return@LaunchedEffect
+        val parsed = QrCodeUtils.parseMemberQrPayload(raw)
+        onInitialLookupConsumed()
+        if (parsed == null) {
+            verifiedResult = null
+            scanStatusMessage = "অবৈধ শিব সংঘ QR কোড।"
+        } else {
+            runVerification(parsed.memberId, parsed.membershipNumber, parsed.qrToken)
         }
     }
 
@@ -353,7 +368,7 @@ fun DigitalCardScreen(
                         val parsed = QrCodeUtils.parseMemberQrPayload(raw)
                         if (parsed == null) {
                             verifiedResult = null
-                            scanStatusMessage = "অবৈধ Om Shiva QR কোড।"
+                            scanStatusMessage = "অবৈধ শিব সংঘ QR কোড।"
                         } else {
                             runVerification(parsed.memberId, parsed.membershipNumber, parsed.qrToken)
                         }
@@ -441,6 +456,47 @@ fun DigitalCardScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
+                                }
+                            }
+                            val exportProfile = priv ?: MemberProfile(
+                                id = pub.id,
+                                userId = pub.userId,
+                                membershipNumber = pub.membershipNumber,
+                                fullName = pub.fullName,
+                                bloodGroup = pub.bloodGroup,
+                                photoUrl = pub.photoUrl,
+                                category = pub.category,
+                                status = pub.status,
+                                approvalStatus = pub.approvalStatus,
+                                joiningDate = pub.joiningDate
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        PdfGenerator.printMembershipCard(context, exportProfile)
+                                            .onFailure { vm.showMessage("Print failed: ${it.localizedMessage}") }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("verified_card_print_btn"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = SaffronPrimary)
+                                ) {
+                                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("প্রিন্ট (NID PDF)")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        PdfGenerator.exportMembershipCardPdf(context, exportProfile)
+                                            .onSuccess { PdfGenerator.sharePdf(context, it) }
+                                            .onFailure { vm.showMessage("PDF error: ${it.localizedMessage}") }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("verified_card_pdf_btn")
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = RoyalBlueAccent)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("PDF শেয়ার")
                                 }
                             }
                         }
@@ -538,14 +594,14 @@ private fun NidCardFrontContent(member: MemberProfile) {
                     Surface(shape = CircleShape, border = BorderStroke(1.2.dp, SacredGoldLight)) {
                         Image(
                             painter = painterResource(id = R.drawable.om_shiva_logo),
-                            contentDescription = "Om Shiva Crest",
+                            contentDescription = "Shiva Sangha Crest",
                             modifier = Modifier.size(34.dp).clip(CircleShape)
                         )
                     }
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            "ওম শিব সমিতি • OM SHIVA SAMITY",
+                            "শিব সংঘ সমিতি • SHIVA SANGHA",
                             color = SacredGoldLight,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
@@ -637,7 +693,7 @@ private fun NidCardFrontContent(member: MemberProfile) {
             ) {
                 Text("নাম / Name", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 Text(
-                    member.fullName.ifBlank { "Om Shiva Member" },
+                    member.fullName.ifBlank { "Shiva Sangha Member" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF0F172A),
@@ -676,7 +732,7 @@ private fun NidCardFrontContent(member: MemberProfile) {
         // NID-style bottom micro-strip
         Surface(color = WarmCreamSurface, modifier = Modifier.fillMaxWidth()) {
             Text(
-                "CR80 Smart NID Format (85.6mm × 54mm) • Om Shiva Samity",
+                "CR80 Smart NID Format (85.6mm × 54mm) • Shiva Sangha",
                 style = MaterialTheme.typography.labelSmall,
                 color = SaffronPrimary,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
@@ -725,7 +781,7 @@ private fun NidCardBackContent(
             ) {
                 Text("বর্তমান ঠিকানা / Address", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 Text(
-                    member.presentAddress.ifBlank { "Om Shiva Samity Area" },
+                    member.presentAddress.ifBlank { "Shiva Sangha Area" },
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -807,7 +863,7 @@ private fun NidCardBackContent(
 
         Surface(color = SuccessGreenBg.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
             Text(
-                "কার্ডটি ওম শিব সমিতির সম্পত্তি • ID: ${member.membershipNumber.ifBlank { "-" }}",
+                "কার্ডটি শিব সংঘ সমিতির সম্পত্তি • ID: ${member.membershipNumber.ifBlank { "-" }}",
                 style = MaterialTheme.typography.labelSmall,
                 color = RoyalBlueAccent,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)

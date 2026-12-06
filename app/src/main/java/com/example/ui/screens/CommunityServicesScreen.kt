@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,11 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.localization.LocalAppStrings
 import com.example.model.BloodDonor
 import com.example.model.Committee
 import com.example.model.OrgPermission
+import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OmCard
 import com.example.ui.components.OmTopBar
@@ -299,7 +302,8 @@ fun BloodDonorsScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
     val donors by vm.bloodDonors.collectAsState()
 
     var bloodFilter by remember { mutableStateOf("ALL") }
-    var showRegisterDialog by remember { mutableStateOf(false) }
+    var editingDonor by remember { mutableStateOf<BloodDonor?>(null) }
+    var deletingDonor by remember { mutableStateOf<BloodDonor?>(null) }
 
     val canSeeContacts = access.has(OrgPermission.MANAGE_MEMBERS) || access.has(OrgPermission.MANAGE_WELFARE)
 
@@ -307,7 +311,20 @@ fun BloodDonorsScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
         containerColor = IvoryBackground,
         topBar = { OmTopBar(title = strings.bloodDonorsTitle, onBack = onBack) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showRegisterDialog = true }, containerColor = ErrorCrimson, contentColor = Color.White) {
+            FloatingActionButton(
+                onClick = {
+                    editingDonor = BloodDonor(
+                        donorUid = vm.currentUserId,
+                        donorName = access.userAccount?.displayName ?: "",
+                        bloodGroup = "O+",
+                        phone = access.userAccount?.phone ?: "",
+                        available = true
+                    )
+                },
+                containerColor = ErrorCrimson,
+                contentColor = Color.White,
+                modifier = Modifier.testTag("add_blood_donor_fab")
+            ) {
                 Icon(Icons.Default.Add, contentDescription = "Register Donor")
             }
         }
@@ -332,18 +349,38 @@ fun BloodDonorsScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
             } else {
                 LazyColumn(contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(list, key = { it.id }) { d ->
+                        val canEditOrDelete = canSeeContacts || d.donorUid == vm.currentUserId
                         OmCard {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${d.donorName} (${d.bloodGroup})", style = MaterialTheme.typography.titleMedium, color = ErrorCrimson)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${d.donorName} (${d.bloodGroup})", style = MaterialTheme.typography.titleMedium, color = ErrorCrimson, modifier = Modifier.weight(1f))
                                     StatusPill(if (d.available) "AVAILABLE" else "UNAVAILABLE", if (d.available) "ACTIVE" else "INACTIVE")
                                 }
                                 Text("Location: ${d.location}", style = MaterialTheme.typography.bodyMedium)
-                                if (canSeeContacts || d.donorUid == vm.currentUserId) {
+                                if (canEditOrDelete) {
                                     Text("Phone: ${d.phone}", style = MaterialTheme.typography.bodyMedium, color = RoyalBlueAccent)
                                 }
                                 if (d.lastDonationDate.isNotBlank()) {
                                     Text("Last Donation: ${d.lastDonationDate}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                }
+                                if (canEditOrDelete) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        IconButton(
+                                            onClick = { editingDonor = d },
+                                            modifier = Modifier.testTag("edit_donor_${d.id}")
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = strings.edit, tint = RoyalBlueAccent)
+                                        }
+                                        IconButton(
+                                            onClick = { deletingDonor = d },
+                                            modifier = Modifier.testTag("delete_donor_${d.id}")
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = strings.delete, tint = ErrorCrimson)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -353,17 +390,18 @@ fun BloodDonorsScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
         }
     }
 
-    if (showRegisterDialog) {
-        var name by remember { mutableStateOf(access.userAccount?.displayName ?: "") }
-        var bg by remember { mutableStateOf("O+") }
-        var phone by remember { mutableStateOf(access.userAccount?.phone ?: "") }
-        var location by remember { mutableStateOf("") }
-        var lastDate by remember { mutableStateOf("") }
-        var available by remember { mutableStateOf(true) }
+    if (editingDonor != null) {
+        val current = editingDonor!!
+        var name by remember(current.id) { mutableStateOf(current.donorName) }
+        var bg by remember(current.id) { mutableStateOf(current.bloodGroup.ifBlank { "O+" }) }
+        var phone by remember(current.id) { mutableStateOf(current.phone) }
+        var location by remember(current.id) { mutableStateOf(current.location) }
+        var lastDate by remember(current.id) { mutableStateOf(current.lastDonationDate) }
+        var available by remember(current.id) { mutableStateOf(current.available) }
 
         AlertDialog(
-            onDismissRequest = { showRegisterDialog = false },
-            title = { Text("Register Blood Donor") },
+            onDismissRequest = { editingDonor = null },
+            title = { Text(if (current.id.isBlank()) "Register Blood Donor" else "রক্তদাতার তথ্য সম্পাদনা") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text("Donor Name *") }, singleLine = true)
@@ -382,12 +420,40 @@ fun BloodDonorsScreen(vm: OmShivaViewModel, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                Button(enabled = name.trim().length >= 2 && phone.trim().length >= 5 && location.trim().length >= 2, onClick = {
-                    vm.saveBloodDonor(BloodDonor(donorUid = vm.currentUserId, donorName = name, bloodGroup = bg, phone = phone, location = location, available = available, lastDonationDate = lastDate))
-                    showRegisterDialog = false
-                }) { Text(strings.save) }
+                Button(
+                    enabled = name.trim().length >= 2 && phone.trim().length >= 5 && location.trim().length >= 2,
+                    onClick = {
+                        vm.saveBloodDonor(
+                            current.copy(
+                                donorUid = current.donorUid.ifBlank { vm.currentUserId },
+                                donorName = name.trim(),
+                                bloodGroup = bg,
+                                phone = phone.trim(),
+                                location = location.trim(),
+                                available = available,
+                                lastDonationDate = lastDate.trim()
+                            )
+                        )
+                        editingDonor = null
+                    },
+                    modifier = Modifier.testTag("save_blood_donor_btn")
+                ) { Text(strings.save) }
             },
-            dismissButton = { TextButton(onClick = { showRegisterDialog = false }) { Text(strings.cancel) } }
+            dismissButton = { TextButton(onClick = { editingDonor = null }) { Text(strings.cancel) } }
+        )
+    }
+
+    if (deletingDonor != null) {
+        ConfirmActionDialog(
+            title = "রক্তদাতার তথ্য মুছে ফেলুন",
+            message = "\"${deletingDonor!!.donorName}\" (${deletingDonor!!.bloodGroup}) তালিকা থেকে মুছে ফেলতে চান?",
+            confirmLabel = strings.delete,
+            isDestructive = true,
+            onConfirm = {
+                vm.deleteBloodDonor(deletingDonor!!.id)
+                deletingDonor = null
+            },
+            onDismiss = { deletingDonor = null }
         )
     }
 }

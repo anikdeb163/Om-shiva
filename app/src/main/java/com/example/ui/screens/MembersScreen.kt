@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,12 +79,16 @@ import com.example.localization.LocalAppStrings
 import com.example.model.MemberProfile
 import com.example.model.OrgPermission
 import com.example.model.PublicMemberProfile
+import com.example.model.UserAccount
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OmAsyncOrEncodedImage
 import com.example.ui.components.OmCard
 import com.example.ui.components.OmTopBar
 import com.example.ui.components.StatusPill
+import com.example.ui.components.ZoomableScreenshotDialog
 import com.example.ui.navigation.Routes
+import com.example.ui.theme.ErrorCrimson
+import com.example.ui.theme.ErrorCrimsonBg
 import com.example.ui.theme.IvoryBackground
 import com.example.ui.theme.RoyalBlueAccent
 import com.example.ui.theme.RoyalBlueLight
@@ -90,6 +96,7 @@ import com.example.ui.theme.SacredGold
 import com.example.ui.theme.SacredGoldLight
 import com.example.ui.theme.SaffronPrimary
 import com.example.ui.theme.SoftGoldBorder
+import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarmCreamSurface
 import com.example.util.PdfGenerator
@@ -117,6 +124,7 @@ fun MembersScreen(
     var showFormDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<MemberProfile?>(null) }
     var previewPublicMember by remember { mutableStateOf<PublicMemberProfile?>(null) }
+    var detailMember by remember { mutableStateOf<MemberProfile?>(null) }
     var promoteTarget by remember { mutableStateOf<MemberProfile?>(null) }
 
     val canManageMembers = access.has(OrgPermission.MANAGE_MEMBERS)
@@ -330,7 +338,7 @@ fun MembersScreen(
                     Text("Showing: ${filteredFullMembers.size}/${allFullMembers.size}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     val pendingUserCount = users.count { it.approvalStatus == "PENDING" }
                     if (pendingUserCount > 0) {
-                        TextButton(onClick = { onNavigate(Routes.ADMIN_PANEL) }) {
+                        TextButton(onClick = { onNavigate("${Routes.ADMIN_PANEL}/1") }) {
                             Text("Pending Users ($pendingUserCount) • পর্যালোচনা →", color = SaffronPrimary, style = MaterialTheme.typography.labelSmall)
                         }
                     } else {
@@ -378,6 +386,7 @@ fun MembersScreen(
                                         canManageMembers = canManageMembers,
                                         canApprove = canApprove,
                                         isOwnProfile = member.userId == vm.currentUserId,
+                                        onViewDetails = { detailMember = member },
                                         onIdCard = { onNavigate(Routes.DIGITAL_CARD) },
                                         onEdit = {
                                             editingMember = member
@@ -584,6 +593,34 @@ fun MembersScreen(
         )
     }
 
+    if (detailMember != null) {
+        val m = detailMember!!
+        val matchedUser = users.firstOrNull { (it.userId.ifBlank { it.id }) == m.userId }
+        AdminMemberDetailDialog(
+            member = m,
+            userAccount = matchedUser,
+            canManageMembers = canManageMembers,
+            canApprove = canApprove,
+            onDismiss = { detailMember = null },
+            onEdit = {
+                detailMember = null
+                editingMember = m
+                showFormDialog = true
+            },
+            onApprove = if (m.approvalStatus != "APPROVED") {
+                {
+                    vm.updateMemberApproval(m, "APPROVED", "ACTIVE")
+                    detailMember = null
+                }
+            } else null,
+            onExportCardPdf = {
+                val res = PdfGenerator.exportMembershipCardPdf(context, m)
+                res.onSuccess { PdfGenerator.sharePdf(context, it) }
+                    .onFailure { vm.showMessage("PDF তৈরি ব্যর্থ হয়েছে: ${it.localizedMessage}") }
+            }
+        )
+    }
+
     if (promoteTarget != null) {
         val m = promoteTarget!!
         AssignAdminFromMemberDialog(
@@ -607,6 +644,7 @@ private fun AdminMemberCard(
     canManageMembers: Boolean,
     canApprove: Boolean,
     isOwnProfile: Boolean,
+    onViewDetails: () -> Unit,
     onIdCard: () -> Unit,
     onEdit: () -> Unit,
     onApprove: () -> Unit,
@@ -615,7 +653,7 @@ private fun AdminMemberCard(
     onMakeAdmin: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
-    OmCard {
+    OmCard(onClick = onViewDetails) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (member.photoUrl.isNotBlank()) {
@@ -654,36 +692,56 @@ private fun AdminMemberCard(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(onClick = onIdCard) {
-                    Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("ID")
+                item {
+                    OutlinedButton(
+                        onClick = onViewDetails,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("member_details_btn_${member.id}")
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("বিস্তারিত")
+                    }
+                }
+                item {
+                    OutlinedButton(onClick = onIdCard, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ID")
+                    }
                 }
                 if (canManageMembers || isOwnProfile) {
-                    OutlinedButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.edit)
+                    item {
+                        OutlinedButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.edit)
+                        }
                     }
                 }
                 if ((canApprove || canManageMembers) && member.approvalStatus != "APPROVED") {
-                    Button(onClick = onApprove) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.approve)
+                    item {
+                        Button(onClick = onApprove, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.approve)
+                        }
                     }
                 } else if (canManageMembers && member.status == "ACTIVE") {
-                    TextButton(onClick = onDeactivate) {
-                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Deactivate")
+                    item {
+                        TextButton(onClick = onDeactivate, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Deactivate")
+                        }
                     }
                 } else if (canManageMembers && member.status != "ACTIVE") {
-                    TextButton(onClick = onActivate) {
-                        Text("Activate")
+                    item {
+                        TextButton(onClick = onActivate, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Activate")
+                        }
                     }
                 }
             }
@@ -691,7 +749,7 @@ private fun AdminMemberCard(
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(
                     onClick = onMakeAdmin,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = SaffronPrimary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -699,6 +757,177 @@ private fun AdminMemberCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun AdminMemberDetailDialog(
+    member: MemberProfile,
+    userAccount: UserAccount? = null,
+    canManageMembers: Boolean,
+    canApprove: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onApprove: (() -> Unit)? = null,
+    onExportCardPdf: () -> Unit
+) {
+    var zoomDoc by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("সদস্যের সম্পূর্ণ প্রোফাইল") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val photoSrc = member.photoUrl.ifBlank { userAccount?.photoUrl.orEmpty() }
+                    if (photoSrc.isNotBlank()) {
+                        OmAsyncOrEncodedImage(
+                            source = photoSrc,
+                            contentDescription = member.fullName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(70.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Surface(color = WarmCreamSurface, shape = CircleShape, modifier = Modifier.size(64.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = RoyalBlueAccent, modifier = Modifier.size(34.dp))
+                            }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            member.fullName.ifBlank { userAccount?.displayName ?: "-" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "সদস্য নং: ${member.membershipNumber.ifBlank { "-" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RoyalBlueAccent
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(member.status.ifBlank { "ACTIVE" }, member.status.ifBlank { "ACTIVE" })
+                            StatusPill(member.approvalStatus.ifBlank { "PENDING" }, member.approvalStatus.ifBlank { "PENDING" })
+                        }
+                    }
+                }
+
+                Surface(
+                    color = WarmCreamSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, SoftGoldBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DetailInfoRow("পিতার নাম", member.fatherName)
+                        DetailInfoRow("মাতার নাম", member.motherName)
+                        DetailInfoRow("জন্ম তারিখ", member.dateOfBirth)
+                        DetailInfoRow("লিঙ্গ", member.gender)
+                        DetailInfoRow("রক্তের গ্রুপ", member.bloodGroup)
+                        DetailInfoRow("মোবাইল", member.phone.ifBlank { userAccount?.phone.orEmpty() })
+                        DetailInfoRow("ইমেইল", member.email.ifBlank { userAccount?.email.orEmpty() })
+                        DetailInfoRow("পেশা", member.occupation)
+                        DetailInfoRow("বর্তমান ঠিকানা", member.presentAddress)
+                        DetailInfoRow("স্থায়ী ঠিকানা", member.permanentAddress)
+                        DetailInfoRow("জরুরি যোগাযোগ", member.emergencyContact)
+                        DetailInfoRow("সদস্যের ধরণ", member.category)
+                        DetailInfoRow("যোগদানের তারিখ", member.joiningDate)
+                        DetailInfoRow("পরিচয়পত্রের ধরণ", member.documentType)
+                        DetailInfoRow("পরিচয়পত্র নম্বর", member.documentNumber)
+                        if (userAccount != null && userAccount.authProviders.isNotEmpty()) {
+                            DetailInfoRow("লগইন মেথড", userAccount.authProviders.joinToString(", "))
+                        }
+                        DetailInfoRow("Firebase UID", member.userId.ifBlank { userAccount?.userId.orEmpty() })
+                    }
+                }
+
+                val rejectText = member.rejectionReason.ifBlank { userAccount?.rejectionReason.orEmpty() }
+                if (rejectText.isNotBlank()) {
+                    Surface(
+                        color = ErrorCrimsonBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ErrorCrimson.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "বাতিল / স্থগিত কারণ: $rejectText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ErrorCrimson,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (member.documentImageUrl.isNotBlank()) {
+                    Text("সংযুক্ত পরিচয়পত্রের ছবি (বড় করতে ট্যাপ করুন):", style = MaterialTheme.typography.labelMedium, color = RoyalBlueAccent)
+                    OmAsyncOrEncodedImage(
+                        source = member.documentImageUrl,
+                        contentDescription = "Member Document Photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(170.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { zoomDoc = true }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canManageMembers) {
+                        OutlinedButton(
+                            onClick = onEdit,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("detail_edit_member_btn")
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("সম্পাদনা")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onExportCardPdf,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("detail_card_pdf_btn")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("কার্ড PDF")
+                    }
+                }
+                if ((canApprove || canManageMembers) && onApprove != null) {
+                    Button(
+                        onClick = onApprove,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("detail_approve_member_btn")
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("সদস্য অনুমোদন করুন")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+        }
+    )
+
+    if (zoomDoc && member.documentImageUrl.isNotBlank()) {
+        ZoomableScreenshotDialog(
+            source = member.documentImageUrl,
+            title = "সদস্যের পরিচয়পত্র (${member.documentType.ifBlank { "NID" }})",
+            onDismiss = { zoomDoc = false }
+        )
+    }
+}
+
+@Composable
+private fun DetailInfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("$label:", style = MaterialTheme.typography.labelMedium, color = TextSecondary, modifier = Modifier.weight(0.42f))
+        Text(value.ifBlank { "-" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.58f))
     }
 }
 

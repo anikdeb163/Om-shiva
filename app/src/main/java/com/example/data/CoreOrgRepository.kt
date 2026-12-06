@@ -81,7 +81,7 @@ class CoreOrgRepository(
                 val defaultName = firebaseUser.displayName?.takeIf { it.isNotBlank() }
                     ?: firebaseUser.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
                     ?: firebaseUser.phoneNumber?.takeIf { it.isNotBlank() }
-                    ?: "Om Shiva Member"
+                    ?: "Shiva Sangha Member"
                 val payload = mapOf(
                     "userId" to firebaseUser.uid,
                     "displayName" to defaultName.take(100),
@@ -405,6 +405,19 @@ class CoreOrgRepository(
                 memberDocRef.id,
                 "${member.fullName} (${member.documentType})"
             )
+            val catLabel = when (sanitizeCategory(member.category)) {
+                "LIFETIME" -> "আজীবন সদস্য"
+                "PATRON" -> "উপদেষ্টা / পৃষ্ঠপোষক"
+                "YOUTH" -> "যুব সদস্য"
+                "FOUNDER" -> "প্রতিষ্ঠাতা সদস্য"
+                else -> "সাধারণ সদস্য"
+            }
+            notifySuperAdmin(
+                actorUid = uid,
+                title = if (isResubmission) "সদস্য ফর্ম পুনরায় জমা হয়েছে" else "নতুন সদস্য নিবন্ধন ফর্ম জমা হয়েছে",
+                body = "${member.fullName.trim()} ($catLabel • ${member.phone.trim()}) সদস্য ফর্ম জমা দিয়েছেন। অনুমোদনের জন্য Users ট্যাব দেখুন।",
+                category = "IMPORTANT"
+            )
             Result.success(memberDocRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -509,7 +522,7 @@ class CoreOrgRepository(
                 runCatching { syncSingleDirectoryDoc(memberRef.get().await()) }
             } else if (approve && !suspend && userSnap.exists()) {
                 val autoMemberRef = db.collection("members").document("mem_$targetUid")
-                val fallbackName = userSnap.getString("displayName")?.trim()?.takeIf { it.length >= 2 } ?: "Om Shiva Member"
+                val fallbackName = userSnap.getString("displayName")?.trim()?.takeIf { it.length >= 2 } ?: "Shiva Sangha Member"
                 val rawPhone = userSnap.getString("phone")?.trim().orEmpty()
                 val safePhone = if (rawPhone.length >= 5) rawPhone.take(30) else "00000"
                 val membershipNo = "OS-${SimpleDateFormat("yyyy", Locale.ENGLISH).format(Date())}-${(1000..9999).random()}"
@@ -553,8 +566,8 @@ class CoreOrgRepository(
                 else -> "Registration Rejected"
             }
             val notifBody = when {
-                suspend -> "আপনার Om Shiva অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।${if (cleanReason.isNotBlank()) " কারণ: $cleanReason" else ""}"
-                approve -> "অভিনন্দন! আপনার Om Shiva সদস্য নিবন্ধন অনুমোদিত হয়েছে। এখন অ্যাপের সকল সুবিধা ব্যবহার করতে পারবেন।"
+                suspend -> "আপনার শিব সংঘ অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।${if (cleanReason.isNotBlank()) " কারণ: $cleanReason" else ""}"
+                approve -> "অভিনন্দন! আপনার শিব সংঘ সদস্য নিবন্ধন অনুমোদিত হয়েছে। এখন অ্যাপের সকল সুবিধা ব্যবহার করতে পারবেন।"
                 else -> "আপনার সদস্য নিবন্ধনটি অনুমোদিত হয়নি। কারণ: $cleanReason। অনুগ্রহ করে তথ্য সংশোধন করে পুনরায় জমা দিন।"
             }
             runCatching {
@@ -1050,7 +1063,7 @@ class CoreOrgRepository(
                         db.collection("notifications").document().set(
                             mapOf(
                                 "title" to "Registration Approved",
-                                "body" to "অভিনন্দন! আপনার Om Shiva সদস্য নিবন্ধন অনুমোদিত হয়েছে।",
+                                "body" to "অভিনন্দন! আপনার শিব সংঘ সদস্য নিবন্ধন অনুমোদিত হয়েছে।",
                                 "category" to "GENERAL",
                                 "targetType" to "USER",
                                 "targetUid" to targetUserUid,
@@ -1318,6 +1331,36 @@ class CoreOrgRepository(
                 if (auth.currentUser?.uid == uid) handleFirestoreError(fsErr ?: error, OperationType.LIST, "activity_logs")
                 throw error
             }
+    }
+
+    suspend fun notifySuperAdmin(
+        actorUid: String,
+        title: String,
+        body: String,
+        category: String = "IMPORTANT"
+    ) {
+        val targetUid = SuperAdminConfig.SUPER_ADMIN_UID.trim()
+        if (targetUid.isBlank() || actorUid == targetUid) return
+        val safeCategory = if (category in setOf("GENERAL", "IMPORTANT", "EMERGENCY", "FESTIVAL", "MEETING")) {
+            category
+        } else {
+            "IMPORTANT"
+        }
+        runCatching {
+            db.collection("notifications").document().set(
+                mapOf(
+                    "title" to title.trim().take(200),
+                    "body" to body.trim().take(1000),
+                    "category" to safeCategory,
+                    "targetType" to "USER",
+                    "targetUid" to targetUid,
+                    "targetRole" to "",
+                    "readByUids" to emptyList<String>(),
+                    "sentByUid" to actorUid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
     }
 
     suspend fun logActivity(
